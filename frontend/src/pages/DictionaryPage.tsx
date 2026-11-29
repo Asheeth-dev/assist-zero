@@ -2,7 +2,7 @@ import { Lock, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { VoiceCheck } from '../components/VoiceCheck'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
 import { announce, applySettings } from '../lib/a11y'
 import { api } from '../lib/api'
 import { normaliseTerm, termError } from '../lib/rules'
@@ -100,9 +100,10 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="space-y-2">
         <h1 className="text-2xl font-bold">Approved dictionary</h1>
-        <p className="text-muted">Step 2 of 2 — {session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>
+        <Steps current={2} />
+        <p className="text-muted">{session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>
       </div>
 
       <Section id="mcp" title="Wispr Flow MCP glossary (optional, pre-exam only)">
@@ -171,7 +172,10 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
 function Frozen({ session, entry }: { session: ExamSession; entry?: AuditEntry }) {
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Dictionary frozen</h1>
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold">Dictionary frozen</h1>
+        <Steps current={3} />
+      </div>
       <Notice tone="ok">
         <p><Badge tone="ok">VERIFIED</Badge> <span className="ml-2">{session.dictionary?.length} terms approved by the invigilator and committed as Audit Entry #1.</span></p>
       </Notice>

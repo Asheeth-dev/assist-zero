@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
 import { Blindfold } from '../components/exam/Blindfold'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, Steps } from '../components/ui'
 import { DownloadPdf } from '../components/DownloadPdf'
 import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
@@ -409,6 +409,7 @@ function StartPanel({ sid, onStarted }: { sid: string; onStarted: () => void }) 
   return (
     <div className="space-y-4">
     <h1 className="text-2xl font-bold">Exam console</h1>
+    <Steps current={3} />
     <Section id="start" title="Ready to start" description="The timer is controlled by the server and starts when you press Start.">
       {err && <ErrorBanner message={err} onRetry={start} />}
       <button type="button" className={btnPrimary} onClick={() => void start()} disabled={starting} autoFocus>

@@ -1,8 +1,8 @@
-import { IdCard, Volume2 } from 'lucide-react'
+import { ArrowRight, IdCard, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShortcutField } from '../components/ShortcutField'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
 import { announce, applySettings, LANGUAGE_LABELS } from '../lib/a11y'
 import { api } from '../lib/api'
 import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type ExamSummary, type Language, type SimulatedProfile, type TimeAlert } from '../lib/types'
@@ -14,8 +14,8 @@ export function SetupPage() {
   const [exams, setExams] = useState<ExamSummary[] | null>(null)
   const [profiles, setProfiles] = useState<SimulatedProfile[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [submitError, setSubmitError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<{ message: string; from: 'demo' | 'form' } | null>(null)
+  const [submitting, setSubmitting] = useState<false | 'demo' | 'form'>(false)
 
   const [name, setName] = useState('')
   const [udid, setUdid] = useState('')
@@ -55,30 +55,70 @@ export function SetupPage() {
     speechSynthesis.speak(u)
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
+  async function create(from: 'demo' | 'form', body: Record<string, unknown>) {
     if (submitting) return
-    setSubmitting(true); setSubmitError(null)
+    setSubmitting(from); setSubmitError(null)
     try {
-      const created = await api<ExamSession>('/sessions', {
-        body: { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId, language,
-          duration_minutes: duration, compensatory_minutes_per_hour: comp, settings: s },
-      })
+      const created = await api<ExamSession>('/sessions', { body })
       announce('Session created. Opening dictionary review.')
       nav(`/setup/${created.id}/dictionary`)
     } catch (err) {
-      setSubmitError((err as Error).message); announce(`Error: ${(err as Error).message}`)
+      setSubmitError({ message: (err as Error).message, from }); announce(`Error: ${(err as Error).message}`)
     } finally { setSubmitting(false) }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    void create('form', { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId, language,
+      duration_minutes: duration, compensatory_minutes_per_hour: comp, settings: s })
+  }
+
+  // Same request as the form, pre-filled from the first simulated profile: one click from landing to the exam flow.
+  function startDemo() {
+    const p = profiles[0]
+    if (!p) return
+    void create('demo', { candidate_name: p.candidate_name, udid: p.udid, udid_simulated: true, exam_id: examId,
+      language: p.preferred_language, duration_minutes: duration,
+      compensatory_minutes_per_hour: p.approved_accommodations.compensatory_minutes_per_hour, settings: s })
   }
 
   if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
   if (!exams) return <Loading label="Loading examinations…" />
 
+  const demo = profiles[0]
   return (
+    <div className="space-y-8">
+    <section aria-labelledby="hero-title" className="space-y-5 rounded-lg border border-line bg-surface p-6">
+      <div className="space-y-2">
+        <h1 id="hero-title" className="text-3xl font-bold leading-tight">Sit a written exam by voice. Prove the AI never helped.</h1>
+        <p className="max-w-3xl text-muted">Blind candidates depend on human scribes who mishear technical terms, can't write equations or code, and leave no record of who wrote what.</p>
+      </div>
+      <ol className="grid gap-3 sm:grid-cols-3" aria-label="How Assist Zero works">
+        {([
+          ['DICTATE', 'ok', 'Your words, verbatim', 'Speech becomes the answer. Spoken maths becomes typeset LaTeX, spoken code becomes Python. No AI involved.'],
+          ['COMMAND', 'warn', 'Voice navigation', '“Go to question 3”, “replace X with Y”. AI may only press one of six fixed buttons. It cannot add a word.'],
+          ['PROOF', 'ok', 'Signed audit trail', 'Every action is hash-chained and Ed25519-signed. The invigilator verifies the whole exam in one click.'],
+        ] as const).map(([k, tone, title, text]) => (
+          <li key={k} className="rounded-md border border-line bg-bg p-4">
+            <Badge tone={tone}>{k}</Badge>
+            <p className="mt-2 font-semibold">{title}</p>
+            <p className="mt-1 text-sm text-muted">{text}</p>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <button type="button" className={`${btnPrimary} px-5 py-3 text-lg`} onClick={startDemo} disabled={!demo || !!submitting}>
+          {submitting === 'demo' ? 'Creating demo session…' : 'Start demo exam'}<ArrowRight aria-hidden className="size-5" />
+        </button>
+        <p className="text-sm text-muted">{demo ? `As ${demo.candidate_name} (simulated profile), sample GATE CS paper. ` : ''}Or <a href="#setup-title" className="underline">set up a candidate</a> below.</p>
+      </div>
+      {submitError?.from === 'demo' && <ErrorBanner message={submitError.message} onRetry={startDemo} />}
+    </section>
+
     <form onSubmit={submit} className="space-y-6" aria-labelledby="setup-title">
-      <div>
-        <h1 id="setup-title" className="text-2xl font-bold">Pre-exam setup</h1>
-        <p className="text-muted">Step 1 of 2 — candidate, examination and accessibility. Step 2 is the invigilator-approved dictionary.</p>
+      <div className="space-y-2">
+        <h2 id="setup-title" className="text-2xl font-bold">Pre-exam setup</h2>
+        <Steps current={1} />
       </div>
 
       <Section id="cand" title="Candidate" description="Load a simulated UDID profile or type the details.">
@@ -178,10 +218,11 @@ export function SetupPage() {
         <p className="text-sm text-muted"><Badge tone="ok">DICTATE</Badge> writes your words verbatim. <Badge tone="warn">COMMAND</Badge> navigates and edits only.</p>
       </Section>
 
-      {submitError && <ErrorBanner message={submitError} />}
-      <button type="submit" className={btnPrimary} disabled={submitting}>
-        {submitting ? 'Creating session…' : 'Continue to dictionary review'}
+      {submitError?.from === 'form' && <ErrorBanner message={submitError.message} />}
+      <button type="submit" className={btnPrimary} disabled={!!submitting}>
+        {submitting === 'form' ? 'Creating session…' : 'Continue to dictionary review'}
       </button>
     </form>
+    </div>
   )
 }

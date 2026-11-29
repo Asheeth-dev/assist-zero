@@ -65,6 +65,27 @@ export function Loading({ label }: { label: string }) {
   )
 }
 
+const STEPS = ['Setup', 'Dictionary approval', 'Exam', 'Submitted']
+
+/** Where the candidate is in the four-step journey, so nobody wonders what comes next. */
+export function Steps({ current }: { current: 1 | 2 | 3 | 4 }) {
+  return (
+    <ol aria-label="Exam progress" className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      {STEPS.map((name, i) => {
+        const n = i + 1
+        return (
+          <li key={name} aria-current={n === current ? 'step' : undefined} className={n === current ? 'font-semibold text-fg' : 'text-muted'}>
+            <span className={`mr-1.5 inline-flex size-5 items-center justify-center rounded-full border font-mono text-xs ${n === current ? 'border-accent text-accent' : 'border-line'}`}>
+              {n < current ? <CheckCircle2 aria-hidden className="size-3.5 text-ok" /> : n}
+            </span>
+            {name}{n < current && <span className="sr-only"> (done)</span>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export function Hash({ value, label }: { value: string; label: string }) {
   return (
     <div>

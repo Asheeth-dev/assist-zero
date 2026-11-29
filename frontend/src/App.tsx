@@ -8,24 +8,6 @@ import { SetupPage } from './pages/SetupPage'
 const ExamPage = lazy(() => import('./pages/ExamPage').then((m) => ({ default: m.ExamPage })))
 const InvigilatorPage = lazy(() => import('./pages/InvigilatorPage').then((m) => ({ default: m.InvigilatorPage })))
 
-function Explainer() {
-  const steps = [
-    ['DICTATE', 'Student speaks. Words go into the answer verbatim. No AI involved.'],
-    ['COMMAND', 'Navigation & editing only. AI picks one of 6 fixed tools; it never writes answers.'],
-    ['LEDGER', 'Every action is SHA-256 chained and Ed25519 signed for the invigilator.'],
-  ] as const
-  return (
-    <ol className="grid gap-3 sm:grid-cols-3" aria-label="How Assist Zero works">
-      {steps.map(([k, v], i) => (
-        <li key={k} className="rounded-md border border-line bg-surface p-3">
-          <span className="font-mono text-sm font-bold text-accent">{i + 1}. {k}</span>
-          <p className="mt-1 text-sm text-muted">{v}</p>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 export default function App() {
   return (
     <>
@@ -43,8 +25,7 @@ export default function App() {
         </div>
       </header>
       <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6">
-        <Explainer />
-        <Suspense fallback={<Loading label="Loading…" />}>
+        <Suspense fallback={<Loading label="Opening the screen…" />}>
         <Routes>
           <Route path="/" element={<SetupPage />} />
           <Route path="/setup/:sid/dictionary" element={<DictionaryPage />} />
