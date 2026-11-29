@@ -13,7 +13,9 @@ export function DownloadPdf({ path, label, filename }: { path: string; label: st
       const res = await fetch(`/api${path}`, { credentials: 'same-origin' })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        throw new ApiError(typeof body.detail === 'string' ? body.detail : `Download failed (${res.status}).`, res.status)
+        // 503 = the server has no PDF renderer; its install hint is for operators, not candidates.
+        throw new ApiError(res.status === 503 ? 'PDFs cannot be generated on this server right now. Your submitted answers are safe; ask the invigilator to enable the PDF renderer, then try again.'
+          : typeof body.detail === 'string' ? body.detail : `Download failed (${res.status}).`, res.status)
       }
       const url = URL.createObjectURL(await res.blob())
       const a = Object.assign(document.createElement('a'), { href: url, download: filename })
@@ -26,7 +28,7 @@ export function DownloadPdf({ path, label, filename }: { path: string; label: st
   return (
     <div className="space-y-2">
       <button type="button" className={btnSecondary} onClick={() => void go()} disabled={busy} aria-busy={busy}>
-        <FileDown aria-hidden className="size-4" />{busy ? 'Generating PDF…' : label}
+        <FileDown aria-hidden className="size-4" />{busy ? 'Rendering signed PDF…' : label}
       </button>
       {error && <ErrorBanner message={error} onRetry={() => void go()} />}
     </div>

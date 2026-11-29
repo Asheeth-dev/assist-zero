@@ -42,7 +42,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
     <div role="alert" className="flex items-start gap-3 rounded-md border border-bad bg-raised p-3 text-fg">
       <XCircle aria-hidden className="mt-0.5 size-5 shrink-0 text-bad" />
       <p className="flex-1">{message}</p>
-      {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Retry</button>}
+      {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Try again</button>}
     </div>
   )
 }
