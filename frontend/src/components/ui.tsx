@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 export const inputCls =
   'w-full rounded-md border border-line bg-bg px-3 py-2 text-fg placeholder:text-muted disabled:opacity-70'
 export const btnPrimary =
-  'inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 font-semibold text-on-accent transition hover:shadow-lg hover:shadow-black/40 enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 font-semibold text-on-accent transition-[box-shadow,transform] hover:shadow-lg hover:shadow-black/40 enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
 export const btnSecondary =
-  'inline-flex items-center justify-center gap-2 rounded-md border border-line bg-raised px-3 py-2 font-medium text-fg transition hover:border-fg enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex items-center justify-center gap-2 rounded-md border border-line bg-raised px-3 py-2 font-medium text-fg transition-[border-color,transform] hover:border-fg enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
 
 export function Section({ title, id, children, description }: { title: string; id: string; description?: string; children: ReactNode }) {
   return (
