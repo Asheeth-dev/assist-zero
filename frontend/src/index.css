@@ -16,7 +16,7 @@
 [data-contrast='light'] {
   --bg: #ffffff; --surface: #f8fafc; --raised: #eef2f7; --border: #475569;
   --fg: #0f172a; --muted: #334155;
-  --ok: #065f46; --warn: #78350f; --bad: #991b1b;
+  --ok: #064e3b; --warn: #78350f; --bad: #991b1b;
   --accent: #065f46; --on-accent: #ffffff; --focus: #1d4ed8;
 }
 
