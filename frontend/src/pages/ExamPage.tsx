@@ -259,7 +259,7 @@ export function ExamPage() {
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg shadow-black/30">
+      <div className="z-10 flex sm:sticky sm:top-0 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg shadow-black/30">
         <div className="min-w-0 flex-1 basis-48">
           <h1 className="truncate text-lg font-bold">{paper.title}</h1>
           <p className="text-sm text-muted">{paper.candidate_name}</p>
@@ -424,7 +424,7 @@ function HoldButton({ label, combo, variant, active, disabled, onDown, onUp }: {
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
       <Mic aria-hidden className="size-5" />{active ? 'Listening… release to finish' : label}
-      <kbd aria-hidden className="rounded border border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
+      <kbd aria-hidden className="hidden rounded border sm:inline border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
     </button>
   )
 }

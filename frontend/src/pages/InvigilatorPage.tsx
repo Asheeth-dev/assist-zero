@@ -91,7 +91,7 @@ function SessionList() {
       <Header title="Invigilator dashboard" />
       {error && <ErrorBanner message={error} onRetry={refresh} />}
       {rows.length === 0 ? <p className="text-muted">No exam sessions yet.</p> : (
-        <div className="overflow-x-auto rounded-lg border border-line">
+        <div className="relative overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-left">
             <caption className="sr-only">Exam sessions, refreshed every 5 seconds</caption>
             <thead className="bg-surface"><tr>
