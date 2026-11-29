@@ -1,4 +1,4 @@
-import { BookmarkCheck, Bookmark, EyeOff, FileCheck2, Mic, MessageSquareText, Volume2 } from 'lucide-react'
+import { BookmarkCheck, Bookmark, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
@@ -40,7 +40,8 @@ export function ExamPage() {
   const [now, setNow] = useState(() => Date.now())
   const [current, setCurrent] = useState<string>(() => store.get(`az:${sid}:q`) ?? 'Q1')
   const [mode, setMode] = useState<Mode>('IDLE')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | false>(false)  // what is happening, shown to the candidate
+  const [receipt, setReceipt] = useState<ActionResult | null>(null)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -129,6 +130,7 @@ export function ExamPage() {
   const handle = useCallback((r: ActionResult) => {
     applyAnswer(r.answer)
     if (r.navigate_to) setCurrent(r.navigate_to)
+    setReceipt(r)
     say(r.speech)
     setError(null)
   }, [applyAnswer, say])
@@ -141,7 +143,7 @@ export function ExamPage() {
 
   const send = useCallback(async (m: Exclude<Mode, 'IDLE'>, transcript: string) => {
     await flushSaves()  // voice edits apply to the saved answer, so pending typing is saved first
-    setBusy(true)
+    setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command')
     try {
       handle(await api<ActionResult>(`/sessions/${sid}/${m === 'DICTATE' ? 'dictate' : 'command'}`,
         { body: { question_id: live.current.current, transcript } }))
@@ -150,7 +152,7 @@ export function ExamPage() {
 
   const button = useCallback(async (tool: string, args: Record<string, unknown>) => {
     await flushSaves()
-    setBusy(true)
+    setBusy('Working')
     try { handle(await api<ActionResult>(`/sessions/${sid}/action`, { body: { question_id: live.current.current, tool, args } })) }
     catch (e) { fail(e) } finally { setBusy(false) }
   }, [sid, flushSaves, handle, fail])
@@ -232,7 +234,7 @@ export function ExamPage() {
   const submit = useCallback(async () => {
     setConfirmSubmit(false)
     await flushSaves()
-    setBusy(true)
+    setBusy('Locking your answers and signing the audit record')
     try {
       const r = await api<SubmitResult>(`/sessions/${sid}/submit`, { method: 'POST' })
       setSubmitted(r); setStatus('submitted')
@@ -252,25 +254,25 @@ export function ExamPage() {
 
   const q = paper.questions.find((x) => x.id === current) ?? paper.questions[0]
   const a = answers[q.id]
-  const locked = status !== 'in_progress' || busy
+  const locked = status !== 'in_progress' || !!busy
   const sc = paper.settings.shortcuts
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3">
-        <div className="min-w-0">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg shadow-black/30">
+        <div className="min-w-0 flex-1 basis-48">
           <h1 className="truncate text-lg font-bold">{paper.title}</h1>
           <p className="text-sm text-muted">{paper.candidate_name}</p>
         </div>
         <div role="timer" aria-label={`Time remaining ${Math.floor(remaining / 60)} minutes`} className={`font-mono text-2xl font-bold ${remaining <= 300 ? 'text-bad' : remaining <= 600 ? 'text-warn' : ''}`}>
           {fmt(remaining)}
         </div>
-        <ModeBadge mode={mode} busy={busy} />
+        <ModeBadge mode={mode} busy={!!busy} />
         <div className="ml-auto flex flex-wrap gap-2">
           <button type="button" className={btnSecondary} onClick={() => setBlindfold(true)} aria-keyshortcuts="Alt+Shift+B">
             <EyeOff aria-hidden className="size-4" />Blindfold
           </button>
-          <button type="button" className={btnPrimary} onClick={() => setConfirmSubmit(true)} disabled={busy}>
+          <button type="button" className={btnPrimary} onClick={() => setConfirmSubmit(true)} disabled={!!busy}>
             <FileCheck2 aria-hidden className="size-4" />Submit exam
           </button>
         </div>
@@ -294,7 +296,7 @@ export function ExamPage() {
               const ax = answers[x.id]
               return (
                 <li key={x.id}>
-                  <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={busy}
+                  <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={!!busy}
                     onClick={() => void button('navigate_exam', { action: 'goto', question_number: x.number })}
                     className={`w-full rounded-md border px-3 py-2 text-left ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
                     <span className="font-semibold">Question {x.number}</span>
@@ -333,29 +335,35 @@ export function ExamPage() {
             )}
           </Section>
 
+          <Section id="voice" title="Voice">
+            <VoiceStatus status={voice.status} />
+            <div className="flex flex-wrap gap-3">
+              <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
+              <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+              {(voice.status.state === 'ERROR' || voice.status.state === 'OFFLINE') && <button type="button" className={btnSecondary} onClick={voice.retry}>Retry voice</button>}
+            </div>
+            <p className="text-sm text-muted">
+              <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
+              <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
+            </p>
+            {mode !== 'IDLE' && <p className="rounded-md border border-line bg-bg p-3 text-muted" aria-hidden>{voice.partial || 'Listening…'}</p>}
+            {busy && <Loading label={`${busy}…`} />}
+            {voice.error && <ErrorBanner message={voice.error} />}
+            {error && <ErrorBanner message={error} />}
+            {feedback && (
+              <div className="space-y-2 rounded-md border border-line bg-bg p-3">
+                <p><span className="text-sm text-muted">Assist Zero: </span>{feedback}</p>
+                {receipt && <Receipt r={receipt} />}
+              </div>
+            )}
+          </Section>
+
           <Section id="answer" title="Your answer">
             <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} />
             <p className="text-sm text-muted" aria-live="polite">
               {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
               {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
             </p>
-          </Section>
-
-          <Section id="voice" title="Voice">
-            <VoiceStatus status={voice.status} />
-            <p className="text-sm">
-              Hold <kbd className="rounded border border-line px-1 font-mono">{sc.dictate}</kbd> to <strong className="text-ok">DICTATE</strong> (your words go straight into the answer, no AI).
-              Hold <kbd className="rounded border border-line px-1 font-mono">{sc.command}</kbd> for <strong className="text-warn">COMMAND</strong> (navigate, edit, read back; never answers).
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <HoldButton label="Hold to dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
-              <HoldButton label="Hold for command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
-              {(voice.status.state === 'ERROR' || voice.status.state === 'OFFLINE') && <button type="button" className={btnSecondary} onClick={voice.retry}>Retry voice</button>}
-            </div>
-            {mode !== 'IDLE' && <p className="rounded-md border border-line bg-bg p-3 text-muted" aria-hidden>{voice.partial || 'Listening…'}</p>}
-            {voice.error && <ErrorBanner message={voice.error} />}
-            {error && <ErrorBanner message={error} />}
-            {feedback && <p className="rounded-md border border-line bg-bg p-3"><span className="text-sm text-muted">Assist Zero: </span>{feedback}</p>}
           </Section>
         </div>
       </div>
@@ -387,13 +395,36 @@ function ModeBadge({ mode, busy }: { mode: Mode; busy: boolean }) {
   return <Badge tone="neutral">READY</Badge>
 }
 
-function HoldButton({ label, active, disabled, onDown, onUp }: { label: string; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void }) {
-  const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
+// How each action was handled, straight from the API response: the visible proof that dictation never touches AI.
+const ROUTE: Record<string, ['ok' | 'warn' | 'bad', string]> = {
+  none: ['ok', 'Dictation · no AI'], ui_button: ['ok', 'Button · no AI'], offline_rules: ['ok', 'Command · offline rules · no AI'],
+  claude: ['warn', 'Command · Claude chose a tool · validated'], policy_guard: ['bad', 'Refused by policy guard'],
+}
+
+function Receipt({ r }: { r: ActionResult }) {
+  const [tone, label] = r.policy_trigger ? (['bad', 'Help request refused · logged'] as const) : ROUTE[r.router ?? ''] ?? (['warn', 'Not recognised · nothing changed'] as const)
   return (
-    <button type="button" className={`${btnSecondary} select-none ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active}
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <Badge tone={tone}>{label}</Badge>
+      {r.tool && !r.policy_trigger && <span className="font-mono text-muted">{r.tool}</span>}
+      {r.audit_seq !== null && (
+        <span className="inline-flex items-center gap-1 text-muted">
+          <ShieldCheck aria-hidden className="size-4 text-ok" />Audit entry #{r.audit_seq} · hash-chained · Ed25519-signed
+        </span>
+      )}
+    </p>
+  )
+}
+
+function HoldButton({ label, combo, variant, active, disabled, onDown, onUp }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void }) {
+  const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
+  const look = variant === 'dictate' ? btnPrimary : `${btnSecondary} border-warn`
+  return (
+    <button type="button" className={`${look} select-none px-5 py-3 text-lg ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
-      <Mic aria-hidden className="size-4" />{active ? 'Listening… release to finish' : label}
+      <Mic aria-hidden className="size-5" />{active ? 'Listening… release to finish' : label}
+      <kbd aria-hidden className="rounded border border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
     </button>
   )
 }
