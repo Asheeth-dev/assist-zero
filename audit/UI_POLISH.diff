@@ -1,0 +1,607 @@
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 30f7c48..2fde2ce 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -8,24 +8,6 @@ import { SetupPage } from './pages/SetupPage'
+ const ExamPage = lazy(() => import('./pages/ExamPage').then((m) => ({ default: m.ExamPage })))
+ const InvigilatorPage = lazy(() => import('./pages/InvigilatorPage').then((m) => ({ default: m.InvigilatorPage })))
+ 
+-function Explainer() {
+-  const steps = [
+-    ['DICTATE', 'Student speaks. Words go into the answer verbatim. No AI involved.'],
+-    ['COMMAND', 'Navigation & editing only. AI picks one of 6 fixed tools; it never writes answers.'],
+-    ['LEDGER', 'Every action is SHA-256 chained and Ed25519 signed for the invigilator.'],
+-  ] as const
+-  return (
+-    <ol className="grid gap-3 sm:grid-cols-3" aria-label="How Assist Zero works">
+-      {steps.map(([k, v], i) => (
+-        <li key={k} className="rounded-md border border-line bg-surface p-3">
+-          <span className="font-mono text-sm font-bold text-accent">{i + 1}. {k}</span>
+-          <p className="mt-1 text-sm text-muted">{v}</p>
+-        </li>
+-      ))}
+-    </ol>
+-  )
+-}
+-
+ export default function App() {
+   return (
+     <>
+@@ -43,8 +25,7 @@ export default function App() {
+         </div>
+       </header>
+       <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6">
+-        <Explainer />
+-        <Suspense fallback={<Loading label="Loading…" />}>
++        <Suspense fallback={<Loading label="Opening the screen…" />}>
+         <Routes>
+           <Route path="/" element={<SetupPage />} />
+           <Route path="/setup/:sid/dictionary" element={<DictionaryPage />} />
+diff --git a/frontend/src/components/DownloadPdf.tsx b/frontend/src/components/DownloadPdf.tsx
+index 1eccc1f..b2ee65f 100644
+--- a/frontend/src/components/DownloadPdf.tsx
++++ b/frontend/src/components/DownloadPdf.tsx
+@@ -13,7 +13,9 @@ export function DownloadPdf({ path, label, filename }: { path: string; label: st
+       const res = await fetch(`/api${path}`, { credentials: 'same-origin' })
+       if (!res.ok) {
+         const body = await res.json().catch(() => ({}))
+-        throw new ApiError(typeof body.detail === 'string' ? body.detail : `Download failed (${res.status}).`, res.status)
++        // 503 = the server has no PDF renderer; its install hint is for operators, not candidates.
++        throw new ApiError(res.status === 503 ? 'PDFs cannot be generated on this server right now. Your submitted answers are safe; ask the invigilator to enable the PDF renderer, then try again.'
++          : typeof body.detail === 'string' ? body.detail : `Download failed (${res.status}).`, res.status)
+       }
+       const url = URL.createObjectURL(await res.blob())
+       const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+@@ -26,7 +28,7 @@ export function DownloadPdf({ path, label, filename }: { path: string; label: st
+   return (
+     <div className="space-y-2">
+       <button type="button" className={btnSecondary} onClick={() => void go()} disabled={busy} aria-busy={busy}>
+-        <FileDown aria-hidden className="size-4" />{busy ? 'Generating PDF…' : label}
++        <FileDown aria-hidden className="size-4" />{busy ? 'Rendering signed PDF…' : label}
+       </button>
+       {error && <ErrorBanner message={error} onRetry={() => void go()} />}
+     </div>
+diff --git a/frontend/src/components/ui.tsx b/frontend/src/components/ui.tsx
+index a205ae4..f4da1d6 100644
+--- a/frontend/src/components/ui.tsx
++++ b/frontend/src/components/ui.tsx
+@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
+ export const inputCls =
+   'w-full rounded-md border border-line bg-bg px-3 py-2 text-fg placeholder:text-muted disabled:opacity-70'
+ export const btnPrimary =
+-  'inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-60'
++  'inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 font-semibold text-on-accent transition-[box-shadow,transform] hover:shadow-lg hover:shadow-black/40 enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
+ export const btnSecondary =
+-  'inline-flex items-center justify-center gap-2 rounded-md border border-line bg-raised px-3 py-2 font-medium text-fg disabled:cursor-not-allowed disabled:opacity-60'
++  'inline-flex items-center justify-center gap-2 rounded-md border border-line bg-raised px-3 py-2 font-medium text-fg transition-[border-color,transform] hover:border-fg enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
+ 
+ export function Section({ title, id, children, description }: { title: string; id: string; description?: string; children: ReactNode }) {
+   return (
+@@ -42,7 +42,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
+     <div role="alert" className="flex items-start gap-3 rounded-md border border-bad bg-raised p-3 text-fg">
+       <XCircle aria-hidden className="mt-0.5 size-5 shrink-0 text-bad" />
+       <p className="flex-1">{message}</p>
+-      {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Retry</button>}
++      {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Try again</button>}
+     </div>
+   )
+ }
+@@ -65,6 +65,27 @@ export function Loading({ label }: { label: string }) {
+   )
+ }
+ 
++const STEPS = ['Setup', 'Dictionary approval', 'Exam', 'Submitted']
++
++/** Where the candidate is in the four-step journey, so nobody wonders what comes next. */
++export function Steps({ current }: { current: 1 | 2 | 3 | 4 }) {
++  return (
++    <ol aria-label="Exam progress" className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
++      {STEPS.map((name, i) => {
++        const n = i + 1
++        return (
++          <li key={name} aria-current={n === current ? 'step' : undefined} className={n === current ? 'font-semibold text-fg' : 'text-muted'}>
++            <span className={`mr-1.5 inline-flex size-5 items-center justify-center rounded-full border font-mono text-xs ${n === current ? 'border-accent text-accent' : 'border-line'}`}>
++              {n < current ? <CheckCircle2 aria-hidden className="size-3.5 text-ok" /> : n}
++            </span>
++            {name}{n < current && <span className="sr-only"> (done)</span>}
++          </li>
++        )
++      })}
++    </ol>
++  )
++}
++
+ export function Hash({ value, label }: { value: string; label: string }) {
+   return (
+     <div>
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index ccd2c37..4997132 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -16,7 +16,7 @@
+ [data-contrast='light'] {
+   --bg: #ffffff; --surface: #f8fafc; --raised: #eef2f7; --border: #475569;
+   --fg: #0f172a; --muted: #334155;
+-  --ok: #065f46; --warn: #78350f; --bad: #991b1b;
++  --ok: #064e3b; --warn: #78350f; --bad: #991b1b;
+   --accent: #065f46; --on-accent: #ffffff; --focus: #1d4ed8;
+ }
+ 
+diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
+index 3113ec7..d5cc80c 100644
+--- a/frontend/src/lib/api.ts
++++ b/frontend/src/lib/api.ts
+@@ -8,7 +8,7 @@ type Detail = string | { msg: string; loc?: (string | number)[] }[] | undefined
+ function readable(detail: Detail, status: number): string {
+   if (typeof detail === 'string') return detail
+   if (Array.isArray(detail)) {
+-    return detail.map((d) => `${(d.loc ?? []).filter((p) => p !== 'body').join(' › ')}: ${d.msg.replace(/^Value error, /, '')}`).join('; ')
++    return detail.map((d) => `${(d.loc ?? []).filter((p) => p !== 'body').join(' › ').replace(/_/g, ' ')}: ${d.msg.replace(/^Value error, /, '')}`).join('; ')
+   }
+   return status >= 500 ? 'The server had a problem. Your data is safe — please retry.' : `Request failed (${status}).`
+ }
+@@ -26,6 +26,10 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
+     throw new ApiError('Cannot reach the Assist Zero server. Check that the backend is running, then retry.', 0)
+   }
+   const data = await res.json().catch(() => undefined)
+-  if (!res.ok) throw new ApiError(readable(data?.detail, res.status), res.status)
++  if (!res.ok) {
++    const msg = readable(data?.detail, res.status)
++    // A student cookie belongs to one browser: say how to recover, not just what failed.
++    throw new ApiError(res.status === 401 && path.startsWith('/sessions/') ? `${msg} Use the browser that started this exam, or start a new one from the home page.` : msg, res.status)
++  }
+   return data as T
+ }
+diff --git a/frontend/src/pages/DictionaryPage.tsx b/frontend/src/pages/DictionaryPage.tsx
+index 2d7482f..72b42d9 100644
+--- a/frontend/src/pages/DictionaryPage.tsx
++++ b/frontend/src/pages/DictionaryPage.tsx
+@@ -2,7 +2,7 @@ import { Lock, Plus, Trash2 } from 'lucide-react'
+ import { useCallback, useEffect, useState } from 'react'
+ import { Link, useParams } from 'react-router-dom'
+ import { VoiceCheck } from '../components/VoiceCheck'
+-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section } from '../components/ui'
++import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
+ import { announce, applySettings } from '../lib/a11y'
+ import { api } from '../lib/api'
+ import { normaliseTerm, termError } from '../lib/rules'
+@@ -100,9 +100,10 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
+ 
+   return (
+     <div className="space-y-6">
+-      <div>
++      <div className="space-y-2">
+         <h1 className="text-2xl font-bold">Approved dictionary</h1>
+-        <p className="text-muted">Step 2 of 2 — {session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>
++        <Steps current={2} />
++        <p className="text-muted">{session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>
+       </div>
+ 
+       <Section id="mcp" title="Wispr Flow MCP glossary (optional, pre-exam only)">
+@@ -171,7 +172,10 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
+ function Frozen({ session, entry }: { session: ExamSession; entry?: AuditEntry }) {
+   return (
+     <div className="space-y-6">
+-      <h1 className="text-2xl font-bold">Dictionary frozen</h1>
++      <div className="space-y-2">
++        <h1 className="text-2xl font-bold">Dictionary frozen</h1>
++        <Steps current={3} />
++      </div>
+       <Notice tone="ok">
+         <p><Badge tone="ok">VERIFIED</Badge> <span className="ml-2">{session.dictionary?.length} terms approved by the invigilator and committed as Audit Entry #1.</span></p>
+       </Notice>
+diff --git a/frontend/src/pages/ExamPage.tsx b/frontend/src/pages/ExamPage.tsx
+index 3706103..a97e10f 100644
+--- a/frontend/src/pages/ExamPage.tsx
++++ b/frontend/src/pages/ExamPage.tsx
+@@ -1,9 +1,9 @@
+-import { BookmarkCheck, Bookmark, EyeOff, FileCheck2, Mic, MessageSquareText, Volume2 } from 'lucide-react'
++import { BookmarkCheck, Bookmark, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
+ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+ import { Link, useParams } from 'react-router-dom'
+ import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
+ import { Blindfold } from '../components/exam/Blindfold'
+-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section } from '../components/ui'
++import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, Steps } from '../components/ui'
+ import { DownloadPdf } from '../components/DownloadPdf'
+ import { VoiceStatus } from '../components/VoiceStatus'
+ import { announce, applySettings } from '../lib/a11y'
+@@ -40,7 +40,8 @@ export function ExamPage() {
+   const [now, setNow] = useState(() => Date.now())
+   const [current, setCurrent] = useState<string>(() => store.get(`az:${sid}:q`) ?? 'Q1')
+   const [mode, setMode] = useState<Mode>('IDLE')
+-  const [busy, setBusy] = useState(false)
++  const [busy, setBusy] = useState<string | false>(false)  // what is happening, shown to the candidate
++  const [receipt, setReceipt] = useState<ActionResult | null>(null)
+   const [feedback, setFeedback] = useState('')
+   const [error, setError] = useState<string | null>(null)
+   const [loadError, setLoadError] = useState<string | null>(null)
+@@ -129,6 +130,7 @@ export function ExamPage() {
+   const handle = useCallback((r: ActionResult) => {
+     applyAnswer(r.answer)
+     if (r.navigate_to) setCurrent(r.navigate_to)
++    setReceipt(r)
+     say(r.speech)
+     setError(null)
+   }, [applyAnswer, say])
+@@ -141,7 +143,7 @@ export function ExamPage() {
+ 
+   const send = useCallback(async (m: Exclude<Mode, 'IDLE'>, transcript: string) => {
+     await flushSaves()  // voice edits apply to the saved answer, so pending typing is saved first
+-    setBusy(true)
++    setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command')
+     try {
+       handle(await api<ActionResult>(`/sessions/${sid}/${m === 'DICTATE' ? 'dictate' : 'command'}`,
+         { body: { question_id: live.current.current, transcript } }))
+@@ -150,7 +152,7 @@ export function ExamPage() {
+ 
+   const button = useCallback(async (tool: string, args: Record<string, unknown>) => {
+     await flushSaves()
+-    setBusy(true)
++    setBusy('Working')
+     try { handle(await api<ActionResult>(`/sessions/${sid}/action`, { body: { question_id: live.current.current, tool, args } })) }
+     catch (e) { fail(e) } finally { setBusy(false) }
+   }, [sid, flushSaves, handle, fail])
+@@ -232,7 +234,7 @@ export function ExamPage() {
+   const submit = useCallback(async () => {
+     setConfirmSubmit(false)
+     await flushSaves()
+-    setBusy(true)
++    setBusy('Locking your answers and signing the audit record')
+     try {
+       const r = await api<SubmitResult>(`/sessions/${sid}/submit`, { method: 'POST' })
+       setSubmitted(r); setStatus('submitted')
+@@ -248,29 +250,29 @@ export function ExamPage() {
+   if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+   if (!paper || !status) return <Loading label="Loading your exam…" />
+   if (status === 'frozen') return <StartPanel sid={sid} onStarted={load} />
+-  if (submitted) return <Submitted sid={sid} result={submitted} />
++  if (submitted) return <Submitted sid={sid} result={submitted} answered={paper.questions.filter((x) => answers[x.id]?.attempted).length} total={paper.questions.length} />
+ 
+   const q = paper.questions.find((x) => x.id === current) ?? paper.questions[0]
+   const a = answers[q.id]
+-  const locked = status !== 'in_progress' || busy
++  const locked = status !== 'in_progress' || !!busy
+   const sc = paper.settings.shortcuts
+ 
+   return (
+     <div className="space-y-4">
+-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3">
+-        <div className="min-w-0">
++      <div className="z-10 flex sm:sticky sm:top-0 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg shadow-black/30">
++        <div className="min-w-0 flex-1 basis-48">
+           <h1 className="truncate text-lg font-bold">{paper.title}</h1>
+           <p className="text-sm text-muted">{paper.candidate_name}</p>
+         </div>
+         <div role="timer" aria-label={`Time remaining ${Math.floor(remaining / 60)} minutes`} className={`font-mono text-2xl font-bold ${remaining <= 300 ? 'text-bad' : remaining <= 600 ? 'text-warn' : ''}`}>
+           {fmt(remaining)}
+         </div>
+-        <ModeBadge mode={mode} busy={busy} />
++        <ModeBadge mode={mode} busy={!!busy} />
+         <div className="ml-auto flex flex-wrap gap-2">
+           <button type="button" className={btnSecondary} onClick={() => setBlindfold(true)} aria-keyshortcuts="Alt+Shift+B">
+             <EyeOff aria-hidden className="size-4" />Blindfold
+           </button>
+-          <button type="button" className={btnPrimary} onClick={() => setConfirmSubmit(true)} disabled={busy}>
++          <button type="button" className={btnPrimary} onClick={() => setConfirmSubmit(true)} disabled={!!busy}>
+             <FileCheck2 aria-hidden className="size-4" />Submit exam
+           </button>
+         </div>
+@@ -294,7 +296,7 @@ export function ExamPage() {
+               const ax = answers[x.id]
+               return (
+                 <li key={x.id}>
+-                  <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={busy}
++                  <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={!!busy}
+                     onClick={() => void button('navigate_exam', { action: 'goto', question_number: x.number })}
+                     className={`w-full rounded-md border px-3 py-2 text-left ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
+                     <span className="font-semibold">Question {x.number}</span>
+@@ -333,29 +335,35 @@ export function ExamPage() {
+             )}
+           </Section>
+ 
+-          <Section id="answer" title="Your answer">
+-            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} />
+-            <p className="text-sm text-muted" aria-live="polite">
+-              {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
+-              {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
+-            </p>
+-          </Section>
+-
+           <Section id="voice" title="Voice">
+             <VoiceStatus status={voice.status} />
+-            <p className="text-sm">
+-              Hold <kbd className="rounded border border-line px-1 font-mono">{sc.dictate}</kbd> to <strong className="text-ok">DICTATE</strong> (your words go straight into the answer, no AI).
+-              Hold <kbd className="rounded border border-line px-1 font-mono">{sc.command}</kbd> for <strong className="text-warn">COMMAND</strong> (navigate, edit, read back; never answers).
+-            </p>
+-            <div className="flex flex-wrap gap-2">
+-              <HoldButton label="Hold to dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
+-              <HoldButton label="Hold for command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
++            <div className="flex flex-wrap gap-3">
++              <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
++              <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+               {(voice.status.state === 'ERROR' || voice.status.state === 'OFFLINE') && <button type="button" className={btnSecondary} onClick={voice.retry}>Retry voice</button>}
+             </div>
++            <p className="text-sm text-muted">
++              <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
++              <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
++            </p>
+             {mode !== 'IDLE' && <p className="rounded-md border border-line bg-bg p-3 text-muted" aria-hidden>{voice.partial || 'Listening…'}</p>}
++            {busy && <Loading label={`${busy}…`} />}
+             {voice.error && <ErrorBanner message={voice.error} />}
+             {error && <ErrorBanner message={error} />}
+-            {feedback && <p className="rounded-md border border-line bg-bg p-3"><span className="text-sm text-muted">Assist Zero: </span>{feedback}</p>}
++            {feedback && (
++              <div className="space-y-2 rounded-md border border-line bg-bg p-3">
++                <p><span className="text-sm text-muted">Assist Zero: </span>{feedback}</p>
++                {receipt && <Receipt r={receipt} />}
++              </div>
++            )}
++          </Section>
++
++          <Section id="answer" title="Your answer">
++            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} />
++            <p className="text-sm text-muted" aria-live="polite">
++              {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
++              {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
++            </p>
+           </Section>
+         </div>
+       </div>
+@@ -387,13 +395,36 @@ function ModeBadge({ mode, busy }: { mode: Mode; busy: boolean }) {
+   return <Badge tone="neutral">READY</Badge>
+ }
+ 
+-function HoldButton({ label, active, disabled, onDown, onUp }: { label: string; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void }) {
++// How each action was handled, straight from the API response: the visible proof that dictation never touches AI.
++const ROUTE: Record<string, ['ok' | 'warn' | 'bad', string]> = {
++  none: ['ok', 'Dictation · no AI'], ui_button: ['ok', 'Button · no AI'], offline_rules: ['ok', 'Command · offline rules · no AI'],
++  claude: ['warn', 'Command · Claude chose a tool · validated'], policy_guard: ['bad', 'Refused by policy guard'],
++}
++
++function Receipt({ r }: { r: ActionResult }) {
++  const [tone, label] = r.policy_trigger ? (['bad', 'Help request refused · logged'] as const) : ROUTE[r.router ?? ''] ?? (['warn', 'Not recognised · nothing changed'] as const)
++  return (
++    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
++      <Badge tone={tone}>{label}</Badge>
++      {r.tool && !r.policy_trigger && <span className="font-mono text-muted">{r.tool}</span>}
++      {r.audit_seq !== null && (
++        <span className="inline-flex items-center gap-1 text-muted">
++          <ShieldCheck aria-hidden className="size-4 text-ok" />Audit entry #{r.audit_seq} · hash-chained · Ed25519-signed
++        </span>
++      )}
++    </p>
++  )
++}
++
++function HoldButton({ label, combo, variant, active, disabled, onDown, onUp }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void }) {
+   const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
++  const look = variant === 'dictate' ? btnPrimary : `${btnSecondary} border-warn`
+   return (
+-    <button type="button" className={`${btnSecondary} select-none ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active}
++    <button type="button" className={`${look} select-none px-5 py-3 text-lg ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo}
+       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
+       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
+-      <Mic aria-hidden className="size-4" />{active ? 'Listening… release to finish' : label}
++      <Mic aria-hidden className={`size-5 ${active ? 'animate-pulse' : ''}`} />{active ? 'Listening… release to finish' : label}
++      <kbd aria-hidden className="hidden rounded border sm:inline border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
+     </button>
+   )
+ }
+@@ -409,6 +440,7 @@ function StartPanel({ sid, onStarted }: { sid: string; onStarted: () => void })
+   return (
+     <div className="space-y-4">
+     <h1 className="text-2xl font-bold">Exam console</h1>
++    <Steps current={3} />
+     <Section id="start" title="Ready to start" description="The timer is controlled by the server and starts when you press Start.">
+       {err && <ErrorBanner message={err} onRetry={start} />}
+       <button type="button" className={btnPrimary} onClick={() => void start()} disabled={starting} autoFocus>
+@@ -419,24 +451,61 @@ function StartPanel({ sid, onStarted }: { sid: string; onStarted: () => void })
+   )
+ }
+ 
+-function Submitted({ sid, result }: { sid: string; result: SubmitResult }) {
++const STAT_TONE = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', fg: 'text-fg' } as const
++interface Verify { valid: boolean; entries_checked: number; policy_triggers: number; errors: { seq: number | null; reason: string }[] }
++
++function Submitted({ sid, result, answered, total }: { sid: string; result: SubmitResult; answered: number; total: number }) {
++  const [v, setV] = useState<Verify | null>(null)
++  const [vError, setVError] = useState<string | null>(null)
++  const check = useCallback(() => {
++    setVError(null)
++    api<Verify>(`/sessions/${sid}/audit/verify`).then(setV, (e: Error) => setVError(e.message))
++  }, [sid])
++  useEffect(check, [check])
++
++  const stats: [string, string, 'ok' | 'warn' | 'bad' | 'fg'][] = [
++    ['Questions answered', `${answered} / ${total}`, 'fg'],
++    ['Audit entries', v ? String(v.entries_checked) : '…', 'fg'],
++    ['Signed chain', v ? (v.valid ? 'Verified' : 'Invalid') : '…', v ? (v.valid ? 'ok' : 'bad') : 'fg'],
++    ['Help requests refused', v ? String(v.policy_triggers) : '…', v?.policy_triggers ? 'warn' : 'fg'],
++  ]
+   return (
+-    <div className="space-y-4">
+-      <h1 className="text-2xl font-bold">Exam submitted</h1>
++    <div className="space-y-6">
++      <div className="space-y-2">
++        <h1 className="text-2xl font-bold">Exam submitted</h1>
++        <Steps current={4} />
++      </div>
+       <Notice tone="ok"><p><Badge tone="ok">LOCKED</Badge> <span className="ml-2">Your answers are locked. The audit chain was finalised and signed.</span></p></Notice>
+-      <Section id="root" title="Final audit record">
+-        <dl className="space-y-3">
+-          <Hash label="Final root hash (SHA-256)" value={result.final_root_hash} />
+-          {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
++
++      <section aria-labelledby="result-title" className="space-y-4 rounded-lg border border-line bg-surface p-5">
++        <h2 id="result-title" className="text-lg font-semibold">Result</h2>
++        {!v && !vError && <Loading label="Re-checking every hash and signature in the audit chain…" />}
++        {vError && <ErrorBanner message={`The answers are safely submitted, but the integrity check could not run: ${vError}`} onRetry={check} />}
++        <dl className="grid gap-3 sm:grid-cols-4">
++          {stats.map(([k, val, tone]) => (
++            <div key={k} className="rounded-md border border-line bg-bg p-3">
++              <dt className="text-xs uppercase tracking-wide text-muted">{k}</dt>
++              <dd className={`mt-1 text-2xl font-bold ${STAT_TONE[tone]}`}>{val}</dd>
++            </div>
++          ))}
+         </dl>
++        {v && !v.valid && <ul className="list-inside list-disc text-bad">{v.errors.map((e, i) => <li key={i}>{e.seq ? `Entry #${e.seq}: ` : ''}{e.reason}</li>)}</ul>}
+         <div className="flex flex-wrap gap-3">
+           <DownloadPdf path={`/sessions/${sid}/documents/answer-script.pdf`} label="Download answer script (PDF)" filename={`answer-script-${sid.slice(0, 8)}.pdf`} />
+           <DownloadPdf path={`/sessions/${sid}/documents/audit-certificate.pdf`} label="Download audit certificate (PDF)" filename={`audit-certificate-${sid.slice(0, 8)}.pdf`} />
+         </div>
+-        <p className="text-sm text-muted">Session {sid}.</p>
+-        <Link className="underline" to="/">Return to setup</Link>
+-      </Section>
++      </section>
++
++      <details className="rounded-lg border border-line bg-surface p-5">
++        <summary className="cursor-pointer font-semibold">Cryptographic record (for independent verification)</summary>
++        <dl className="mt-4 space-y-3">
++          <Hash label="Final root hash (SHA-256)" value={result.final_root_hash} />
++          {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
++          <Hash label="Session" value={sid} />
++        </dl>
++        <p className="mt-3 text-sm text-muted">Anyone can re-check this exam with only the public key: export <span className="font-mono">/api/sessions/&lt;id&gt;/audit/export</span> and run <span className="font-mono">verify_audit.py</span>.</p>
++      </details>
++      <Link className="underline" to="/">Return to setup</Link>
+     </div>
+   )
+ }
+-
+diff --git a/frontend/src/pages/InvigilatorPage.tsx b/frontend/src/pages/InvigilatorPage.tsx
+index c3214f2..f10b772 100644
+--- a/frontend/src/pages/InvigilatorPage.tsx
++++ b/frontend/src/pages/InvigilatorPage.tsx
+@@ -91,7 +91,7 @@ function SessionList() {
+       <Header title="Invigilator dashboard" />
+       {error && <ErrorBanner message={error} onRetry={refresh} />}
+       {rows.length === 0 ? <p className="text-muted">No exam sessions yet.</p> : (
+-        <div className="overflow-x-auto rounded-lg border border-line">
++        <div className="relative overflow-x-auto rounded-lg border border-line">
+           <table className="w-full text-left">
+             <caption className="sr-only">Exam sessions, refreshed every 5 seconds</caption>
+             <thead className="bg-surface"><tr>
+diff --git a/frontend/src/pages/SetupPage.tsx b/frontend/src/pages/SetupPage.tsx
+index 4cc3c7e..06726de 100644
+--- a/frontend/src/pages/SetupPage.tsx
++++ b/frontend/src/pages/SetupPage.tsx
+@@ -1,8 +1,8 @@
+-import { IdCard, Volume2 } from 'lucide-react'
++import { ArrowRight, IdCard, Volume2 } from 'lucide-react'
+ import { useEffect, useState } from 'react'
+ import { useNavigate } from 'react-router-dom'
+ import { ShortcutField } from '../components/ShortcutField'
+-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section } from '../components/ui'
++import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
+ import { announce, applySettings, LANGUAGE_LABELS } from '../lib/a11y'
+ import { api } from '../lib/api'
+ import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type ExamSummary, type Language, type SimulatedProfile, type TimeAlert } from '../lib/types'
+@@ -14,8 +14,8 @@ export function SetupPage() {
+   const [exams, setExams] = useState<ExamSummary[] | null>(null)
+   const [profiles, setProfiles] = useState<SimulatedProfile[]>([])
+   const [loadError, setLoadError] = useState<string | null>(null)
+-  const [submitError, setSubmitError] = useState<string | null>(null)
+-  const [submitting, setSubmitting] = useState(false)
++  const [submitError, setSubmitError] = useState<{ message: string; from: 'demo' | 'form' } | null>(null)
++  const [submitting, setSubmitting] = useState<false | 'demo' | 'form'>(false)
+ 
+   const [name, setName] = useState('')
+   const [udid, setUdid] = useState('')
+@@ -55,30 +55,70 @@ export function SetupPage() {
+     speechSynthesis.speak(u)
+   }
+ 
+-  async function submit(e: React.FormEvent) {
+-    e.preventDefault()
++  async function create(from: 'demo' | 'form', body: Record<string, unknown>) {
+     if (submitting) return
+-    setSubmitting(true); setSubmitError(null)
++    setSubmitting(from); setSubmitError(null)
+     try {
+-      const created = await api<ExamSession>('/sessions', {
+-        body: { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId, language,
+-          duration_minutes: duration, compensatory_minutes_per_hour: comp, settings: s },
+-      })
++      const created = await api<ExamSession>('/sessions', { body })
+       announce('Session created. Opening dictionary review.')
+       nav(`/setup/${created.id}/dictionary`)
+     } catch (err) {
+-      setSubmitError((err as Error).message); announce(`Error: ${(err as Error).message}`)
++      setSubmitError({ message: (err as Error).message, from }); announce(`Error: ${(err as Error).message}`)
+     } finally { setSubmitting(false) }
+   }
+ 
++  function submit(e: React.FormEvent) {
++    e.preventDefault()
++    void create('form', { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId, language,
++      duration_minutes: duration, compensatory_minutes_per_hour: comp, settings: s })
++  }
++
++  // Same request as the form, pre-filled from the first simulated profile: one click from landing to the exam flow.
++  function startDemo() {
++    const p = profiles[0]
++    if (!p) return
++    void create('demo', { candidate_name: p.candidate_name, udid: p.udid, udid_simulated: true, exam_id: examId,
++      language: p.preferred_language, duration_minutes: duration,
++      compensatory_minutes_per_hour: p.approved_accommodations.compensatory_minutes_per_hour, settings: s })
++  }
++
+   if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+   if (!exams) return <Loading label="Loading examinations…" />
+ 
++  const demo = profiles[0]
+   return (
++    <div className="space-y-8">
++    <section aria-labelledby="hero-title" className="space-y-5 rounded-lg border border-line bg-surface p-6">
++      <div className="space-y-2">
++        <h1 id="hero-title" className="text-3xl font-bold leading-tight">Sit a written exam by voice. Prove the AI never helped.</h1>
++        <p className="max-w-3xl text-muted">Blind candidates depend on human scribes who mishear technical terms, can't write equations or code, and leave no record of who wrote what.</p>
++      </div>
++      <ol className="grid gap-3 sm:grid-cols-3" aria-label="How Assist Zero works">
++        {([
++          ['DICTATE', 'ok', 'Your words, verbatim', 'Speech becomes the answer. Spoken maths becomes typeset LaTeX, spoken code becomes Python. No AI involved.'],
++          ['COMMAND', 'warn', 'Voice navigation', '“Go to question 3”, “replace X with Y”. AI may only press one of six fixed buttons. It cannot add a word.'],
++          ['PROOF', 'ok', 'Signed audit trail', 'Every action is hash-chained and Ed25519-signed. The invigilator verifies the whole exam in one click.'],
++        ] as const).map(([k, tone, title, text]) => (
++          <li key={k} className="rounded-md border border-line bg-bg p-4">
++            <Badge tone={tone}>{k}</Badge>
++            <p className="mt-2 font-semibold">{title}</p>
++            <p className="mt-1 text-sm text-muted">{text}</p>
++          </li>
++        ))}
++      </ol>
++      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
++        <button type="button" className={`${btnPrimary} px-5 py-3 text-lg`} onClick={startDemo} disabled={!demo || !!submitting}>
++          {submitting === 'demo' ? 'Creating demo session…' : 'Start demo exam'}<ArrowRight aria-hidden className="size-5" />
++        </button>
++        <p className="text-sm text-muted">{demo ? `As ${demo.candidate_name} (simulated profile), sample GATE CS paper. ` : ''}Or <a href="#setup-title" className="underline">set up a candidate</a> below.</p>
++      </div>
++      {submitError?.from === 'demo' && <ErrorBanner message={submitError.message} onRetry={startDemo} />}
++    </section>
++
+     <form onSubmit={submit} className="space-y-6" aria-labelledby="setup-title">
+-      <div>
+-        <h1 id="setup-title" className="text-2xl font-bold">Pre-exam setup</h1>
+-        <p className="text-muted">Step 1 of 2 — candidate, examination and accessibility. Step 2 is the invigilator-approved dictionary.</p>
++      <div className="space-y-2">
++        <h2 id="setup-title" className="text-2xl font-bold">Pre-exam setup</h2>
++        <Steps current={1} />
+       </div>
+ 
+       <Section id="cand" title="Candidate" description="Load a simulated UDID profile or type the details.">
+@@ -178,10 +218,11 @@ export function SetupPage() {
+         <p className="text-sm text-muted"><Badge tone="ok">DICTATE</Badge> writes your words verbatim. <Badge tone="warn">COMMAND</Badge> navigates and edits only.</p>
+       </Section>
+ 
+-      {submitError && <ErrorBanner message={submitError} />}
+-      <button type="submit" className={btnPrimary} disabled={submitting}>
+-        {submitting ? 'Creating session…' : 'Continue to dictionary review'}
++      {submitError?.from === 'form' && <ErrorBanner message={submitError.message} />}
++      <button type="submit" className={btnPrimary} disabled={!!submitting}>
++        {submitting === 'form' ? 'Creating session…' : 'Continue to dictionary review'}
+       </button>
+     </form>
++    </div>
+   )
+ }
