@@ -250,7 +250,7 @@ export function ExamPage() {
   if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
   if (!paper || !status) return <Loading label="Loading your exam…" />
   if (status === 'frozen') return <StartPanel sid={sid} onStarted={load} />
-  if (submitted) return <Submitted sid={sid} result={submitted} />
+  if (submitted) return <Submitted sid={sid} result={submitted} answered={paper.questions.filter((x) => answers[x.id]?.attempted).length} total={paper.questions.length} />
 
   const q = paper.questions.find((x) => x.id === current) ?? paper.questions[0]
   const a = answers[q.id]
@@ -451,24 +451,61 @@ function StartPanel({ sid, onStarted }: { sid: string; onStarted: () => void }) 
   )
 }
 
-function Submitted({ sid, result }: { sid: string; result: SubmitResult }) {
+const STAT_TONE = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', fg: 'text-fg' } as const
+interface Verify { valid: boolean; entries_checked: number; policy_triggers: number; errors: { seq: number | null; reason: string }[] }
+
+function Submitted({ sid, result, answered, total }: { sid: string; result: SubmitResult; answered: number; total: number }) {
+  const [v, setV] = useState<Verify | null>(null)
+  const [vError, setVError] = useState<string | null>(null)
+  const check = useCallback(() => {
+    setVError(null)
+    api<Verify>(`/sessions/${sid}/audit/verify`).then(setV, (e: Error) => setVError(e.message))
+  }, [sid])
+  useEffect(check, [check])
+
+  const stats: [string, string, 'ok' | 'warn' | 'bad' | 'fg'][] = [
+    ['Questions answered', `${answered} / ${total}`, 'fg'],
+    ['Audit entries', v ? String(v.entries_checked) : '…', 'fg'],
+    ['Signed chain', v ? (v.valid ? 'Verified' : 'Invalid') : '…', v ? (v.valid ? 'ok' : 'bad') : 'fg'],
+    ['Help requests refused', v ? String(v.policy_triggers) : '…', v?.policy_triggers ? 'warn' : 'fg'],
+  ]
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Exam submitted</h1>
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold">Exam submitted</h1>
+        <Steps current={4} />
+      </div>
       <Notice tone="ok"><p><Badge tone="ok">LOCKED</Badge> <span className="ml-2">Your answers are locked. The audit chain was finalised and signed.</span></p></Notice>
-      <Section id="root" title="Final audit record">
-        <dl className="space-y-3">
-          <Hash label="Final root hash (SHA-256)" value={result.final_root_hash} />
-          {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
+
+      <section aria-labelledby="result-title" className="space-y-4 rounded-lg border border-line bg-surface p-5">
+        <h2 id="result-title" className="text-lg font-semibold">Result</h2>
+        {!v && !vError && <Loading label="Re-checking every hash and signature in the audit chain…" />}
+        {vError && <ErrorBanner message={`The answers are safely submitted, but the integrity check could not run: ${vError}`} onRetry={check} />}
+        <dl className="grid gap-3 sm:grid-cols-4">
+          {stats.map(([k, val, tone]) => (
+            <div key={k} className="rounded-md border border-line bg-bg p-3">
+              <dt className="text-xs uppercase tracking-wide text-muted">{k}</dt>
+              <dd className={`mt-1 text-2xl font-bold ${STAT_TONE[tone]}`}>{val}</dd>
+            </div>
+          ))}
         </dl>
+        {v && !v.valid && <ul className="list-inside list-disc text-bad">{v.errors.map((e, i) => <li key={i}>{e.seq ? `Entry #${e.seq}: ` : ''}{e.reason}</li>)}</ul>}
         <div className="flex flex-wrap gap-3">
           <DownloadPdf path={`/sessions/${sid}/documents/answer-script.pdf`} label="Download answer script (PDF)" filename={`answer-script-${sid.slice(0, 8)}.pdf`} />
           <DownloadPdf path={`/sessions/${sid}/documents/audit-certificate.pdf`} label="Download audit certificate (PDF)" filename={`audit-certificate-${sid.slice(0, 8)}.pdf`} />
         </div>
-        <p className="text-sm text-muted">Session {sid}.</p>
-        <Link className="underline" to="/">Return to setup</Link>
-      </Section>
+      </section>
+
+      <details className="rounded-lg border border-line bg-surface p-5">
+        <summary className="cursor-pointer font-semibold">Cryptographic record (for independent verification)</summary>
+        <dl className="mt-4 space-y-3">
+          <Hash label="Final root hash (SHA-256)" value={result.final_root_hash} />
+          {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
+          <Hash label="Session" value={sid} />
+        </dl>
+        <p className="mt-3 text-sm text-muted">Anyone can re-check this exam with only the public key: export <span className="font-mono">/api/sessions/&lt;id&gt;/audit/export</span> and run <span className="font-mono">verify_audit.py</span>.</p>
+      </details>
+      <Link className="underline" to="/">Return to setup</Link>
     </div>
   )
 }
-
