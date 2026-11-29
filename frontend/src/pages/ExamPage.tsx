@@ -423,7 +423,7 @@ function HoldButton({ label, combo, variant, active, disabled, onDown, onUp }: {
     <button type="button" className={`${look} select-none px-5 py-3 text-lg ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
-      <Mic aria-hidden className="size-5" />{active ? 'Listening… release to finish' : label}
+      <Mic aria-hidden className={`size-5 ${active ? 'animate-pulse' : ''}`} />{active ? 'Listening… release to finish' : label}
       <kbd aria-hidden className="hidden rounded border sm:inline border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
     </button>
   )
