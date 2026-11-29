@@ -1,0 +1,65 @@
+{
+  "exam_id": "GATE-CS-SAMPLE-2026",
+  "title": "GATE Computer Science — Sample Paper (Assist Zero Demo)",
+  "subject": "Computer Science and Information Technology",
+  "duration_minutes": 60,
+  "syllabus_terms": [
+    "algorithm", "asymptotic", "big O", "binary search tree", "AVL tree", "heap",
+    "hash table", "graph", "Dijkstra", "Kruskal", "Prim", "dynamic programming",
+    "recursion", "memoization", "deadlock", "semaphore", "mutex", "scheduler",
+    "round robin", "paging", "virtual memory", "TLB", "cache", "pipelining",
+    "normalization", "BCNF", "SQL", "transaction", "TCP", "UDP", "IPv4", "subnet",
+    "finite automaton", "regular expression", "context-free grammar", "Turing machine",
+    "eigenvalue", "matrix", "determinant", "integral", "derivative", "probability",
+    "Python", "def", "return", "for loop", "while loop", "list comprehension",
+    "throughput", "latency", "FCFS", "SJF"
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "number": 1,
+      "type": "essay",
+      "marks": 10,
+      "prompt": "Explain the necessary conditions for deadlock in an operating system. Describe one strategy for deadlock prevention.",
+      "guidance": "Answer in prose. Suggested length: 150 to 250 words."
+    },
+    {
+      "id": "Q2",
+      "number": 2,
+      "type": "math",
+      "marks": 5,
+      "prompt": "Write the recurrence relation for the running time of merge sort and state its closed-form asymptotic solution.",
+      "guidance": "Dictate mathematical expressions using spoken math, for example: T of n equals 2 T of n over 2 plus n."
+    },
+    {
+      "id": "Q3",
+      "number": 3,
+      "type": "code",
+      "marks": 10,
+      "language": "python",
+      "prompt": "Write a Python function binary_search(arr, target) that returns the index of target in the sorted list arr, or -1 if it is absent.",
+      "guidance": "Dictate code using spoken code commands such as: new line, indent, dedent, colon, open paren, close paren."
+    },
+    {
+      "id": "Q4",
+      "number": 4,
+      "type": "data",
+      "marks": 5,
+      "prompt": "Using the chart below, compare the average waiting times of the four CPU scheduling algorithms and state which algorithm has the lowest average waiting time for this workload.",
+      "chart": {
+        "kind": "bar",
+        "title": "Average waiting time by CPU scheduling algorithm (workload W1, 5 processes)",
+        "x_label": "Scheduling algorithm",
+        "y_label": "Average waiting time (milliseconds)",
+        "y_max": 20,
+        "series": [
+          { "label": "FCFS", "value": 17.4 },
+          { "label": "SJF", "value": 6.2 },
+          { "label": "Round Robin (q = 4 ms)", "value": 11.8 },
+          { "label": "Priority", "value": 9.6 }
+        ]
+      },
+      "audio_description": "This is a vertical bar chart titled: Average waiting time by CPU scheduling algorithm, workload W1, 5 processes. The horizontal axis lists four scheduling algorithms. The vertical axis shows average waiting time in milliseconds, from 0 to 20. There are four bars. FCFS: 17.4 milliseconds. SJF: 6.2 milliseconds. Round Robin with a quantum of 4 milliseconds: 11.8 milliseconds. Priority: 9.6 milliseconds."
+    }
+  ]
+}

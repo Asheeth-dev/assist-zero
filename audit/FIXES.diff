@@ -1,0 +1,290 @@
+### FIX 1 — passcode lockout bypass
+--- a/backend/app/api.py
++++ b/backend/app/api.py
+@@ -3,18 +3,18 @@
+ from datetime import UTC, datetime
+ from functools import cache
+ 
+-from fastapi import APIRouter, Depends, HTTPException, Response
++from fastapi import APIRouter, Depends, HTTPException, Request, Response
+ from sqlalchemy.orm import Session
+ 
+ from . import ledger, wispr_mcp
+ from .config import DATA_DIR, settings
+-from .auth import issue, require_student
++from .auth import client_key, issue, login_lockout, require_student
+ from .db import backend_name, get_db
+ from .dictionary import normalise, term_error
+ from .models import ExamSession
+ from .schemas import (AccessibilitySettings, AuditEntryOut, FreezeRequest, MCPImportRequest, SessionCreate,
+                       SessionOut)
+-from .security import check_passcode, invigilator_hash, invigilator_lockout
++from .security import check_passcode, invigilator_hash
+ 
+ router = APIRouter(prefix="/api")
+ STUDENT = Depends(require_student)
+@@ -120,17 +120,18 @@
+ 
+ 
+ @router.post("/sessions/{sid}/dictionary/freeze", dependencies=[STUDENT], response_model=SessionOut)
+-def freeze_dictionary(sid: str, body: FreezeRequest, db: Session = Depends(get_db)):
++def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Session = Depends(get_db)):
+     s = session_or_404(db, sid)
+     if s.status != "setup":
+         raise HTTPException(409, "The dictionary is already frozen for this session.")
+-    key = f"freeze:{sid}"
+-    if wait := invigilator_lockout.locked_for(key):
++    # Same passcode as the dashboard login, so one per-client counter: new sessions must not reset it.
++    key = client_key(request)
++    if wait := login_lockout.locked_for(key):
+         raise HTTPException(429, f"Too many incorrect passcodes. Try again in {wait // 60 + 1} minutes.")
+     if not check_passcode(body.invigilator_passcode, invigilator_hash()):
+-        invigilator_lockout.fail(key)
++        login_lockout.fail(key)
+         raise HTTPException(403, "Invigilator passcode is incorrect.")
+-    invigilator_lockout.reset(key)
++    login_lockout.reset(key)
+ 
+     terms, seen, rejected = [], set(), []
+     for t in body.terms:
+--- a/backend/app/security.py
++++ b/backend/app/security.py
+@@ -61,7 +61,5 @@
+         self.fails.pop(key, None)
+ 
+ 
+-invigilator_lockout = Lockout()
+-
+ if __name__ == "__main__" and sys.argv[1:2] == ["hash"] and len(sys.argv) == 3:
+     print(hash_passcode(sys.argv[2]))
+--- a/backend/tests/test_setup.py
++++ b/backend/tests/test_setup.py
+@@ -4,7 +4,7 @@
+ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+ 
+ from app import ledger, wispr_mcp
+-from app.security import invigilator_lockout
++from app.auth import login_lockout
+ 
+ EXAM = "GATE-CS-SAMPLE-2026"
+ 
+@@ -67,7 +67,20 @@
+     assert codes == [403] * 5 + [429]
+     body["invigilator_passcode"] = "letmein"
+     assert client.post(f"/api/sessions/{sid}/dictionary/freeze", json=body).status_code == 429
+-    invigilator_lockout.reset(f"freeze:{sid}")
++    login_lockout.reset("login:testclient")
++
++
++def test_new_session_does_not_reset_passcode_lockout(client):
++    """Regression: the lockout used to be per exam session, so creating a session gave 5 fresh guesses."""
++    body = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
++    new = lambda: client.post("/api/sessions", json={"candidate_name": "X", "exam_id": EXAM}).json()["id"]  # noqa: E731
++    try:
++        first = new()
++        assert [client.post(f"/api/sessions/{first}/dictionary/freeze", json=body).status_code for _ in range(5)] == [403] * 5
++        assert client.post(f"/api/sessions/{new()}/dictionary/freeze", json=body).status_code == 429
++        assert client.post("/api/invigilator/login", json={"passcode": "letmein"}).status_code == 429  # same secret, same counter
++    finally:
++        login_lockout.reset("login:testclient")
+ 
+ 
+ def test_mcp_not_connected_falls_back(client, sid):
+### FIX 2 — refresh-recovery race
+--- a/frontend/src/pages/ExamPage.tsx
++++ b/frontend/src/pages/ExamPage.tsx
+@@ -50,6 +50,7 @@
+   const voice = useVoice(sid)
+ 
+   const timers = useRef<Record<string, number>>({})
++  const loadGen = useRef(0)
+   const live = useRef({ mode, current, busy, paper, status })
+   useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
+   const saveRef = useRef<(qid: string) => Promise<void>>(async () => {})
+@@ -67,9 +68,12 @@
+ 
+   // ------------------------------------------------------------ load + crash recovery
+   const load = useCallback(async () => {
++    const gen = ++loadGen.current
+     setLoadError(null)
+     try {
+       const [p, st] = await Promise.all([api<ExamPaper>(`/sessions/${sid}/exam`), api<ExamState>(`/sessions/${sid}/state`)])
++      // Only the newest load may apply: an older one holds stale server text and would overwrite recovered typing.
++      if (gen !== loadGen.current) return
+       applySettings(p.settings)
+       setPaper(p); setStatus(st.status)
+       setDeadline(Date.now() + st.remaining_seconds * 1000)
+@@ -87,7 +91,7 @@
+         void saveRef.current(qid)
+         announce(`Recovered unsaved typing for question ${qid.slice(1)}.`)
+       }
+-    } catch (e) { setLoadError((e as Error).message) }
++    } catch (e) { if (gen === loadGen.current) setLoadError((e as Error).message) }
+   }, [sid])
+   useEffect(() => { void load() }, [load])
+   useEffect(() => { store.set(`az:${sid}:q`, current) }, [sid, current])
+--- a/frontend/e2e/exam.spec.ts
++++ b/frontend/e2e/exam.spec.ts
+@@ -104,3 +104,24 @@
+     expect(bytes.length).toBeGreaterThan(20_000)
+   }
+ })
++
++test('a stale load after refresh cannot overwrite recovered typing', async ({ page }) => {
++  await startExam(page)
++  const box = page.locator('#ans-Q1')
++  await box.fill('Saved part.')
++  await expect(page.getByText('All changes saved.')).toBeVisible()
++  await box.press('End'); await box.pressSequentially(' Unsaved part.')
++  // Dev StrictMode starts two loads on mount. Hold the first one's /state reply (read now, so it is stale) until the
++  // newer load has already recovered and saved the draft, then deliver it.
++  let first = true
++  await page.route('**/api/sessions/*/state', async (route) => {
++    if (!first) return route.continue()
++    first = false
++    const stale = await route.fetch()
++    await new Promise((r) => setTimeout(r, 1500))
++    await route.fulfill({ response: stale })
++  })
++  await page.reload()
++  await page.waitForTimeout(2500)
++  await expect(box).toHaveValue('Saved part. Unsaved part.')
++})
+### FIX 3 — hardcoded question count
+--- a/backend/app/router.py
++++ b/backend/app/router.py
+@@ -30,8 +30,8 @@
+ - Unused nullable fields must be null."""
+ 
+ NUM_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten".split())}
+-NUM_WORDS |= {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": 4, "ek": 1, "do": 2, "teen": 3, "char": 4}
+-N = r"(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|last|ek|do|teen|char)"
++NUM_WORDS |= {"first": 1, "second": 2, "third": 3, "fourth": 4, "ek": 1, "do": 2, "teen": 3, "char": 4}
++N = r"(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|ek|do|teen|char)"
+ 
+ 
+ @dataclass
+@@ -58,13 +58,15 @@
+     return int(s) if s.isdigit() else NUM_WORDS.get(s)
+ 
+ 
+-def offline(transcript: str) -> tuple[str, dict] | None:
++def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
+     """Deterministic English/Hinglish command grammar. Returns (tool, args) or None."""
+     t = re.sub(r"[^\w\s']", " ", transcript.lower())
+     t = " ".join(t.split())
+     rules: list[tuple[str, callable]] = [
+         (rf"^(?:go to |open |jump to |move to |sawal |question number )?(?:question |q )?{N}(?: question| sawal)?$",
+          lambda m: ("navigate_exam", {"action": "goto", "question_number": _num(m.group(1))})),
++        (r"^(?:go to |open |jump to |move to )?(?:the )?(?:last|final)(?: question)?$",
++         lambda m: ("navigate_exam", {"action": "goto", "question_number": question_count})),
+         (r"^(?:go to )?(?:the )?(?:next|next question|agla|agla sawal|agla question)$",
+          lambda m: ("navigate_exam", {"action": "next", "question_number": None})),
+         (r"^(?:go )?(?:back|previous|previous question|pichla|pichla sawal|pichla question)$",
+@@ -112,14 +114,15 @@
+     return None
+ 
+ 
+-def claude(transcript: str, question_number: int, question_type: str, client: anthropic.Anthropic | None = None) -> tuple[str, dict]:
++def claude(transcript: str, question_number: int, question_type: str, question_count: int,
++           client: anthropic.Anthropic | None = None) -> tuple[str, dict]:
+     """One request, one tool call. Raises RouterUnavailable on any failure or non-conforming reply."""
+     if client is None:
+         if not settings.anthropic_api_key:
+             raise RouterUnavailable("ANTHROPIC_API_KEY not set")
+         client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=settings.claude_timeout_s, max_retries=1)
+     context = {"transcript": transcript, "current_question": question_number, "question_type": question_type,
+-               "question_count": 4}
++               "question_count": question_count}
+     try:
+         resp = client.beta.messages.create(
+             model=settings.claude_model,
+--- a/backend/app/executor.py
++++ b/backend/app/executor.py
+@@ -185,16 +185,16 @@
+     if cat := policy.check(t):
+         return _malpractice(db, s, q, t, cat, "policy_guard")
+ 
+-    route, note = None, None
++    route, note, count = None, None, len(questions(s))
+     try:
+-        name, args = router.claude(t, q["number"], q["type"], claude_client)
++        name, args = router.claude(t, q["number"], q["type"], count, claude_client)
+         model = router.validated(name, args)
+         route = _anchor(Route(name, model.model_dump(), "claude"), t)
+     except RouterUnavailable as e:
+         note = str(e)
+         if "rejected" in note or "verbatim" in note:
+             _log(db, s, "COMMAND_REJECTED", {"router": "claude", "reason": note, "transcript": t, "question_id": q["id"]})
+-    if route is None and (off := router.offline(t)):
++    if route is None and (off := router.offline(t, count)):
+         route = _anchor(Route(off[0], router.validated(*off).model_dump(), "offline_rules"), t, strict=False)
+     if route is None:
+         seq = _log(db, s, "COMMAND_UNRECOGNISED", {"transcript": t, "question_id": q["id"], "router_note": note})
+--- a/backend/app/invigilator.py
++++ b/backend/app/invigilator.py
+@@ -56,7 +56,8 @@
+     if "scratchpad_text" in p:
+         p["scratchpad_text"] = REDACTED
+     t = p.get("transcript")
+-    if t and (p.get("mode") == "PROMOTE" or ((off := router.offline(t)) and off[0] == "scratchpad_op" and off[1]["action"] == "add")):
++    # question_count 0: only the tool kind matters here, never the goto target
++    if t and (p.get("mode") == "PROMOTE" or ((off := router.offline(t, 0)) and off[0] == "scratchpad_op" and off[1]["action"] == "add")):
+         p["transcript"] = REDACTED
+     if p.get("tool") == "scratchpad_op" and isinstance(p.get("args"), dict) and p["args"].get("text"):
+         p["args"] = {**p["args"], "text": REDACTED}
+@@ -80,7 +81,7 @@
+             "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,
+             "remaining_seconds": executor.remaining_seconds(s) if s.status == "in_progress" else None,
+             "attempted": sum(bool(a.content.strip()) for a in answers),
+-            "flagged": sum(a.marked_for_review for a in answers), "question_count": 4,
++            "flagged": sum(a.marked_for_review for a in answers), "question_count": len(executor.questions(s)),
+             "dictionary_hash": s.dictionary_hash, "final_root_hash": s.final_root_hash,
+             "created_at": s.created_at, "integrity": integrity(db, s)}
+ 
+--- a/backend/tests/test_policy_router.py
++++ b/backend/tests/test_policy_router.py
+@@ -49,12 +49,18 @@
+ 
+ @pytest.mark.parametrize("t,expected", OFFLINE.items())
+ def test_offline_parser(t, expected):
+-    assert router.offline(t) == expected
++    assert router.offline(t, 4) == expected
+     tools.validate(*expected)  # every offline route satisfies the strict schema
+ 
+ 
+ def test_offline_parser_returns_none_for_unknown():
+-    assert router.offline("banana") is None
++    assert router.offline("banana", 4) is None
++
++
++@pytest.mark.parametrize("count", [3, 7])
++def test_last_question_follows_the_exam_not_a_constant(count):
++    assert router.offline("go to the last question", count) == ("navigate_exam", {"action": "goto", "question_number": count})
++    assert router.offline("delete line last", count)[1]["line"] is None  # 'last' is no longer read as line 4
+ 
+ 
+ def test_claude_tool_schemas_are_strict():
+@@ -84,11 +90,12 @@
+ 
+ def test_claude_router_request_shape_and_single_tool():
+     fake = FakeClaude([tool_use("read_back", {"target": "answer"})])
+-    assert router.claude("read it back", 1, "essay", fake) == ("read_back", {"target": "answer"})
++    assert router.claude("read it back", 1, "essay", 4, fake) == ("read_back", {"target": "answer"})
+     kw = fake.calls[0]
+     assert kw["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
+     sent = __import__("json").loads(kw["messages"][0]["content"])
+     assert set(sent) == {"transcript", "current_question", "question_type", "question_count"}  # no answers/question text
++    assert sent["question_count"] == 4
+ 
+ 
+ @pytest.mark.parametrize("content,stop", [
+@@ -98,7 +105,7 @@
+ ])
+ def test_claude_router_rejects_nonconforming_replies(content, stop):
+     with pytest.raises(RouterUnavailable):
+-        router.claude("x", 1, "essay", FakeClaude(content, stop))
++        router.claude("x", 1, "essay", 4, FakeClaude(content, stop))
+ 
+ 
+ @pytest.mark.parametrize("name,args", [("run_python", {"code": "1"}), ("read_back", {"target": "answer", "extra": 1}),

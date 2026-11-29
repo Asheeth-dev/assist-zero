@@ -1,0 +1,12 @@
+.env
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.keys/
+*.db
+test-results/
+playwright-report/
+backend/pdf_assets/_render_*.html

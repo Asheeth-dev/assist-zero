@@ -1,0 +1,41 @@
+@import 'tailwindcss';
+
+/* Every text/background pair below meets WCAG AAA (7:1) contrast. */
+:root, [data-contrast='dark'] {
+  --bg: #0b1120; --surface: #111a2e; --raised: #1a2540; --border: #64748b;
+  --fg: #f1f5f9; --muted: #cbd5e1;
+  --ok: #34d399; --warn: #fbbf24; --bad: #fca5a5;
+  --accent: #34d399; --on-accent: #022c22; --focus: #fde047;
+}
+[data-contrast='high'] {
+  --bg: #000000; --surface: #000000; --raised: #111111; --border: #ffffff;
+  --fg: #ffffff; --muted: #ffffff;
+  --ok: #4ade80; --warn: #fde047; --bad: #fca5a5;
+  --accent: #fde047; --on-accent: #000000; --focus: #00ffff;
+}
+[data-contrast='light'] {
+  --bg: #ffffff; --surface: #f8fafc; --raised: #eef2f7; --border: #475569;
+  --fg: #0f172a; --muted: #334155;
+  --ok: #065f46; --warn: #78350f; --bad: #991b1b;
+  --accent: #065f46; --on-accent: #ffffff; --focus: #1d4ed8;
+}
+
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-raised: var(--raised);
+  --color-line: var(--border); --color-fg: var(--fg); --color-muted: var(--muted);
+  --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
+  --color-accent: var(--accent); --color-on-accent: var(--on-accent);
+  --font-sans: 'Inter', 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+html { font-size: 16px; }
+html[data-font='large'] { font-size: 19px; }
+html[data-font='x-large'] { font-size: 22px; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

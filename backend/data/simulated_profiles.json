@@ -1,0 +1,19 @@
+{
+  "_notice": "SIMULATED DATA. These are fictional demo profiles. Assist Zero does not connect to the real UDID portal or DigiLocker.",
+  "profiles": [
+    {
+      "udid": "SIM-KA-2026-000101",
+      "candidate_name": "Ananya Rao",
+      "disability": "Blindness (100%)",
+      "approved_accommodations": { "compensatory_minutes_per_hour": 20, "scribe_replacement": true },
+      "preferred_language": "en"
+    },
+    {
+      "udid": "SIM-UP-2026-000202",
+      "candidate_name": "Rohan Verma",
+      "disability": "Low vision (75%)",
+      "approved_accommodations": { "compensatory_minutes_per_hour": 20, "scribe_replacement": true },
+      "preferred_language": "hinglish"
+    }
+  ]
+}
