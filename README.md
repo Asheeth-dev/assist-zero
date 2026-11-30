@@ -115,45 +115,6 @@ assist-zero/
 
 ---
 
-## Local Development
-
-**Prerequisites:** Python 3.12+ with [`uv`](https://docs.astral.sh/uv/), Node.js 20+.
-
-### 1. Clone the Repository
-```bash
-git clone [https://github.com/Asheeth-dev/assist-zero.git](https://github.com/Asheeth-dev/assist-zero.git)
-cd assist-zero
-```
-
-### 2. Configure Environment (Optional)
-Assist Zero works out of the box with zero API keys using its offline policy guard and browser speech fallback. To enable live Claude/Wispr integrations or a fixed invigilator passcode:
-
-```bash
-cp .env.example .env
-```
-
-| Variable | Required | Description |
-| :--- | :---: | :--- |
-| `ANTHROPIC_API_KEY` | No | Enables Claude zero-assist intent routing (falls back to offline guard if unset) |
-| `WISPR_API_KEY` | No | Enables Wispr Flow speech streaming (falls back to Web Speech API if unset) |
-| `INVIGILATOR_PASSCODE_HASH` | No | Sets a permanent invigilator passcode (prints a one-run dev passcode in logs if unset) |
-
-### 3. Start the Backend
-```bash
-cd backend
-uv sync
-uv run uvicorn app.main:app --port 8000
-```
-
-### 4. Start the Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Open **`http://localhost:5173`** in your browser (Vite automatically proxies `/api` requests to port `8000`).
-
----
 
 ## Deployment on Render
 
