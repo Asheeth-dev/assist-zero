@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,7 +38,9 @@ class Settings(BaseSettings):
     invigilator_passcode_hash: str = ""
     # Proxies in front of the backend that append to X-Forwarded-For. 0: count passcode failures per direct peer
     # address. Behind a proxy that peer is the proxy, so without this every user shares one failure counter.
-    trusted_proxy_hops: int = 0
+    # Render sets RENDER=true and its load balancer appends the client address it saw, so 1 there. Too low only
+    # groups clients together; too high would let a client fake its address, so 1 is the safe floor.
+    trusted_proxy_hops: int = 1 if os.environ.get("RENDER") else 0
 
     # Wispr Flow real-time transcription (org API key stays server-side; browsers only get short-lived client JWTs)
     wispr_api_key: str = ""
