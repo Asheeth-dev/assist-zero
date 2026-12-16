@@ -33,6 +33,7 @@ export function useVoice(sid: string, deps?: EngineDeps) {
       setError(e.message); setHolding(false); announce(e.message)
       throw e
     })
+    starting.current.catch(() => {}) // reported above; release() still sees the rejection when it awaits
   }, [engine])
 
   const release = useCallback(async (): Promise<string | null> => {

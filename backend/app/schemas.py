@@ -94,6 +94,7 @@ class FreezeRequest(BaseModel):
 class MCPImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field("glossary", min_length=1, max_length=80)
+    invigilator_passcode: str = Field(min_length=1, max_length=128)
 
 
 class AuditEntryOut(BaseModel):

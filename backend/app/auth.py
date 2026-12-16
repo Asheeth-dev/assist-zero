@@ -7,6 +7,7 @@ SHA-256 hashes of tokens. Neither role's cookie is accepted on the other role's 
 """
 
 import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -20,6 +21,7 @@ from .security import Lockout
 
 INV_COOKIE = "az_inv"
 login_lockout = Lockout(max_failures=5, window_s=900)
+log = logging.getLogger("assist_zero.auth")
 
 
 def _hash(token: str) -> str:
@@ -71,7 +73,12 @@ def require_invigilator(request: Request, db: Session = Depends(get_db)) -> Auth
 
 
 def client_key(request: Request) -> str:
-    # shortcut: keyed on the direct peer address; behind a reverse proxy use the trusted X-Forwarded-For hop instead.
+    # The client is the address the outermost trusted proxy saw: entries further left were sent by the client itself.
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    n = settings.trusted_proxy_hops
+    log.info("Passcode attempt: X-Forwarded-For %s, TRUSTED_PROXY_HOPS=%d", hops or "absent", n)  # to pick the setting
+    if n and len(hops) >= n:
+        return f"login:{hops[-n]}"
     return f"login:{request.client.host if request.client else 'unknown'}"
 
 

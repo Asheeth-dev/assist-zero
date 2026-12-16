@@ -1,11 +1,14 @@
 import json
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
+
+import pytest
 
 from sqlalchemy import text
 
-from app import executor, ledger
+from app import executor, integrity, ledger
 from app.db import SessionLocal, engine
 from app.models import ExamSession
 from tests.conftest import make_started
@@ -170,3 +173,27 @@ def test_ui_buttons_are_direct_logged_tool_calls(client, started):
     assert act("scratchpad_op", {"action": "add", "text": "x"}).status_code == 422
     assert act("navigate_exam", {"action": "goto", "question_number": 3, "x": 1}).status_code == 422  # strict schema
     assert client.get(f"/api/sessions/{started}/audit").json()[-1]["payload"]["router"] == "ui_button"
+
+
+def test_time_is_over_at_the_deadline_not_a_second_early(client, started):
+    """Regression: whole-second rounding ended the exam up to 1 s early, so the final autosave at time-over was refused."""
+    def deadline_in(seconds: float):
+        with SessionLocal() as db:
+            db.get(ExamSession, started).ends_at = executor.now() + timedelta(seconds=seconds)
+            db.commit()
+
+    deadline_in(0.8)
+    assert client.put(f"/api/sessions/{started}/answers/Q1", json={"content": "last words"}).status_code == 200
+    deadline_in(-0.01)
+    assert client.put(f"/api/sessions/{started}/answers/Q1", json={"content": "too late"}).status_code == 409
+
+
+def test_hindi_and_kannada_words_are_not_split_at_vowel_signs(client):
+    """Python's \\w does not match Indic vowel signs, so words were split into fragments."""
+    for lang, text_, n in [("hi", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक है", 7),
+                           ("kn", "ಡೆಡ್\u200cಲಾಕ್ ಉಂಟಾಗಲು ಪರಸ್ಪರ ಹೊರಗಿಡುವಿಕೆ ಬೇಕು", 5)]:
+        sid = make_started(client, lang)
+        assert say(client, sid, "dictate", "Q1", text_)["answer"]["word_count"] == n
+    assert integrity.find_verbatim("परस्पर बहिष्करण", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक") == "परस्पर बहिष्करण"
+    with pytest.raises(integrity.IntegrityViolation):  # दान (donation) is not दिन (day), though only a vowel sign differs
+        integrity.check("", "दान", "दिन")

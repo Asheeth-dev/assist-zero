@@ -94,3 +94,44 @@ def test_token_minting_is_rate_limited(client, started, monkeypatch):
     monkeypatch.setattr(speech, "_transport", httpx.MockTransport(lambda r: httpx.Response(200, json={"access_token": "t"})))
     codes = [client.post(f"/api/sessions/{started}/speech/token").status_code for _ in range(31)]
     assert codes[:30] == [200] * 30 and codes[30] == 429
+
+
+def test_lockout_counts_each_client_behind_a_trusted_proxy(monkeypatch):
+    """Behind a proxy every request arrives from the proxy's address, so one candidate's typos locked everyone out."""
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    login_lockout.fails.clear()
+    a = fresh()
+    sid = a.post("/api/sessions", json={"candidate_name": "Typo", "exam_id": EXAM}).json()["id"]
+    bad = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
+    codes = [a.post(f"/api/sessions/{sid}/dictionary/freeze", json=bad, headers={"X-Forwarded-For": "203.0.113.7"}).status_code
+             for _ in range(6)]
+    assert codes == [403] * 5 + [429]
+    b = fresh()  # another laptop behind the same proxy, with the right passcode
+    assert b.post("/api/invigilator/login", json={"passcode": "letmein"}, headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 200
+    # Only the proxy's own hop counts: a client cannot dodge its lockout by sending its own X-Forwarded-For.
+    assert a.post(f"/api/sessions/{sid}/dictionary/freeze", json=bad,
+                  headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.7"}).status_code == 429
+    login_lockout.fails.clear()
+
+
+def test_dashboard_polls_check_only_new_entries_and_verify_rechecks_all(client, monkeypatch):
+    """Each 5-second poll re-verified every chain from the start; with long exams one poll took longer than 5 s."""
+    from app import ledger
+
+    sid = make_started(client)
+    inv = invigilator()
+    checked = []
+    real = ledger.verify
+    monkeypatch.setattr(ledger, "verify", lambda s, rows, *a, **k: (checked.append(len(rows)), real(s, rows, *a, **k))[1])
+    poll = lambda: inv.get(f"/api/invigilator/sessions/{sid}").json()["integrity"]
+
+    assert poll()["badge"] == "VERIFIED" and checked == [2]  # dictionary frozen + exam started
+    assert poll()["badge"] == "VERIFIED" and checked[-1] == 0  # nothing new: nothing re-verified
+    client.post(f"/api/sessions/{sid}/dictate", json={"question_id": "Q1", "transcript": "new words"})
+    assert poll()["badge"] == "VERIFIED" and checked[-1] == 1
+
+    with engine.begin() as conn:  # tamper with an entry the polls already checked
+        conn.execute(text("UPDATE audit_entries SET timestamp='2020-01-01T00:00:00+00:00' WHERE session_id=:s AND seq=1"), {"s": sid})
+    v = inv.post(f"/api/invigilator/sessions/{sid}/verify").json()  # the explicit check always starts from the beginning
+    assert v["badge"] == "CHAIN_INVALID" and checked[-1] == 3
+    assert poll()["badge"] == "CHAIN_INVALID"  # and the polls stop trusting the earlier result
