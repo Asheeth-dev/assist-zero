@@ -85,7 +85,27 @@ def test_new_session_does_not_reset_passcode_lockout(client):
 
 def test_mcp_not_connected_falls_back(client, sid):
     assert client.get("/api/integrations/wispr-mcp/status").json()["state"] == "NOT_CONNECTED"
-    assert client.post(f"/api/sessions/{sid}/dictionary/mcp-import", json={}).status_code == 409
+    body = {"query": "glossary", "invigilator_passcode": "letmein"}
+    assert client.post(f"/api/sessions/{sid}/dictionary/mcp-import", json=body).status_code == 409
+
+
+def test_mcp_import_needs_the_invigilator_passcode(client, sid, monkeypatch):
+    """The import searches the invigilator's own Wispr notes, so the candidate's cookie alone must not be enough."""
+    searched = []
+
+    class FakeMCP:
+        def glossary_terms(self, query):
+            searched.append(query)
+            return ["heap"]
+
+    monkeypatch.setattr(wispr_mcp, "client", lambda transport=None: FakeMCP())
+    url = f"/api/sessions/{sid}/dictionary/mcp-import"
+    assert client.post(url, json={"query": "answer key"}).status_code == 422
+    assert client.post(url, json={"query": "answer key", "invigilator_passcode": "wrong"}).status_code == 403
+    assert searched == []
+    r = client.post(url, json={"query": "glossary", "invigilator_passcode": "letmein"})
+    assert r.status_code == 200 and r.json() == [{"term": "heap", "source": "wispr_mcp"}] and searched == ["glossary"]
+    login_lockout.reset("login:testclient")
 
 
 def test_mcp_adapter_extracts_terms_only():

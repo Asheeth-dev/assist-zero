@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import executor, ledger
@@ -210,5 +211,9 @@ def document(db: Session, s: ExamSession, kind: str) -> Document:
         pdf = render(body, f"{KINDS[kind]} - {s.candidate_name}")
         d = Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf), content=base64.b64encode(pdf).decode())
         db.add(d)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:  # a simultaneous download stored its copy first; serve that one so both match
+            db.rollback()
+            d = db.get(Document, (s.id, kind))
     return d

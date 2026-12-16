@@ -3,8 +3,8 @@
 import re
 
 # Unicode word chars + Devanagari/Kannada blocks (so vowel signs count), plus internal space, hyphen, apostrophe.
-_CHARS = r"\wऀ-ॿಀ-೿"
-_TERM = re.compile(rf"^[{_CHARS}][{_CHARS}\-' ]*$")
+WORD_CHARS = r"\wऀ-ॿಀ-೿"
+_TERM = re.compile(rf"^[{WORD_CHARS}][{WORD_CHARS}\-' ]*$")
 MAX_WORDS, MAX_LEN = 3, 40
 
 

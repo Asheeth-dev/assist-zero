@@ -3,9 +3,12 @@
 import re
 from collections import Counter
 
+from .dictionary import WORD_CHARS
 from .grammar_code import NUMBERS
 
 MAX_TRANSCRIPT = 2000
+# \w alone splits Hindi/Kannada words at vowel signs; ZWNJ/ZWJ also sit inside Indic words.
+WORD = re.compile(rf"[{WORD_CHARS}\u200c\u200d]+")
 ESSAY_PUNCT = [("new paragraph", "\n\n"), ("new line", "\n"), ("full stop", "."), ("comma", ","),
                ("question mark", "?"), ("exclamation mark", "!"), ("semicolon", ";"), ("colon", ":")]
 _ESSAY_RE = re.compile(r"\s*\b(" + "|".join(p for p, _ in ESSAY_PUNCT) + r")\b", re.I)
@@ -41,7 +44,7 @@ def join_prose(existing: str, addition: str) -> str:
 def words(text: str) -> list[str]:
     """Comparable word list: casefolded, number words -> digits, identifiers split on '_'."""
     out = []
-    for w in re.findall(r"\w+", text.casefold()):
+    for w in WORD.findall(text.casefold()):
         out.extend(NUMBERS.get(p, p) for p in w.split("_") if p)
     return out
 
@@ -61,7 +64,7 @@ def find_verbatim(fragment: str, transcript: str) -> str | None:
     frag = words(fragment)
     if not frag:
         return None
-    spans = [(m.start(), m.end(), m.group().casefold()) for m in re.finditer(r"\w+", transcript)]
+    spans = [(m.start(), m.end(), m.group().casefold()) for m in WORD.finditer(transcript)]
     toks = [NUMBERS.get(s, s) for *_, s in spans]
     for i in range(len(toks) - len(frag) + 1):
         if toks[i:i + len(frag)] == frag:

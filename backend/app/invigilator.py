@@ -64,14 +64,26 @@ def redact(payload: dict) -> dict:
     return p
 
 
-def integrity(db: Session, s: ExamSession) -> dict:
-    rows = ledger.entries(db, s.id)
+# shortcut: per-process memo of each chain's last verified entry, so the 3-5 s polls verify only entries added since.
+# A row altered after it was checked shows on "Verify chain integrity" (always from the start), not on polls.
+_verified: dict[str, tuple[int, str]] = {}
+
+
+def integrity(db: Session, s: ExamSession, full: bool = False) -> dict:
+    after = None if full else _verified.get(s.id)
+    rows = list(db.scalars(select(AuditEntry).where(AuditEntry.session_id == s.id, AuditEntry.seq > (after[0] if after else 0))
+                           .order_by(AuditEntry.seq)))
     final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
-    v = ledger.verify(s.id, [ledger.row_dict(e) for e in rows], ledger.public_key_b64(), final)
-    triggers = sum(e.event_type in ledger.POLICY_EVENTS for e in rows)
-    badge = "NOT_STARTED" if not rows else "CHAIN_INVALID" if not v["valid"] else "POLICY_TRIGGER" if triggers else "VERIFIED"
-    return v | {"badge": badge, "policy_triggers": triggers, "finalised": final is not None,
-                "last_activity": rows[-1].timestamp if rows else None}
+    v = ledger.verify(s.id, [ledger.row_dict(e) for e in rows], ledger.public_key_b64(), final, after)
+    if not v["valid"]:
+        _verified.pop(s.id, None)  # polls recheck from the start until the chain verifies again
+    elif rows:
+        _verified[s.id] = (rows[-1].seq, rows[-1].entry_hash)
+    of_session = AuditEntry.session_id == s.id
+    triggers = db.scalar(select(func.count()).select_from(AuditEntry).where(of_session, AuditEntry.event_type.in_(ledger.POLICY_EVENTS)))
+    last = db.scalar(select(AuditEntry.timestamp).where(of_session).order_by(AuditEntry.seq.desc()).limit(1))
+    badge = "NOT_STARTED" if last is None else "CHAIN_INVALID" if not v["valid"] else "POLICY_TRIGGER" if triggers else "VERIFIED"
+    return v | {"badge": badge, "policy_triggers": triggers, "finalised": final is not None, "last_activity": last}
 
 
 def summary(db: Session, s: ExamSession) -> dict:
@@ -119,7 +131,7 @@ def verify(sid: str, db: Session = Depends(get_db)):
     s = db.get(ExamSession, sid)
     if not s:
         raise HTTPException(404, "Exam session not found.")
-    return integrity(db, s) | {"public_key": ledger.public_key_b64(), "verified_at": datetime.now(UTC)}
+    return integrity(db, s, full=True) | {"public_key": ledger.public_key_b64(), "verified_at": datetime.now(UTC)}
 
 
 @api.get("/sessions/{sid}/documents/{kind}.pdf", dependencies=[INV])

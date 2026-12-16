@@ -1,7 +1,7 @@
 # Assist Zero — 2½-Minute Demo Path (Phase 19)
 
 Arc: **Problem → Solution → Technology → Impact → Differentiation**. Every click and sentence below matches the current
-`ui-polish` build. (The build-time script is kept as `DEMO_SCRIPT_ORIGINAL.md`.)
+`ui-polish` build. (The build-time script is in git history: `git show e756ceb:audit/DEMO_SCRIPT_ORIGINAL.md`.)
 
 ## Before you go on stage (5 minutes, once)
 - `.env` has a fixed `INVIGILATOR_PASSCODE_HASH` (`cd backend && uv run python -m app.security hash '<code>'`). Know the passcode.

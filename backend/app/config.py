@@ -35,6 +35,9 @@ class Settings(BaseSettings):
 
     # scrypt hash produced by `python -m app.security hash <passcode>`; empty -> random dev passcode logged once
     invigilator_passcode_hash: str = ""
+    # Proxies in front of the backend that append to X-Forwarded-For. 0: count passcode failures per direct peer
+    # address. Behind a proxy that peer is the proxy, so without this every user shares one failure counter.
+    trusted_proxy_hops: int = 0
 
     # Wispr Flow real-time transcription (org API key stays server-side; browsers only get short-lived client JWTs)
     wispr_api_key: str = ""

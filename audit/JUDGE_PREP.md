@@ -1,7 +1,7 @@
 # Assist Zero — Judge Prep (Phase 11)
 
 Grounded in the code as audited on 2026-11-28 (see `AUDIT_REPORT.md` for evidence and file/line references).
-The previous AI-generated version of this file is preserved as `JUDGE_PREP_ORIGINAL.md`.
+The previous AI-generated version of this file is in git history: `git show 8913249:audit/JUDGE_PREP_ORIGINAL.md`.
 
 > Ground truth to keep straight: **FastAPI + SQLite backend, React/Vite frontend, Claude Opus 5.5 for COMMAND routing only. Not Supabase, not Lovable Cloud.** Live Claude and Wispr calls have not been tested with real keys yet. Say so if asked, and don't claim otherwise.
 
