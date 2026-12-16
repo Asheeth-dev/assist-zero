@@ -1,6 +1,6 @@
 # Assist Zero — UI Polish Report (Phase 18)
 
-Branch `ui-polish`, 8 commits on top of baseline `8913249`. Full frontend diff: [`UI_POLISH.diff`](UI_POLISH.diff).
+Branch `ui-polish`, 8 commits on top of baseline `8913249`. Full frontend diff: `git diff 8913249 e756ceb -- frontend`.
 Every phase was built, type-checked, tested and committed separately; any commit can be reverted on its own.
 
 ## Design direction (Phase 2)
