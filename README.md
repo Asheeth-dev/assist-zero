@@ -123,7 +123,7 @@ Assist Zero is configured for a two-service deployment on Render:
 ### 1. Backend (Docker Web Service)
 * **Root Directory:** `backend`
 * **Runtime:** `Docker` (uses `backend/Dockerfile` with Playwright Chromium & Noto Indic fonts)
-* **Environment Variables:** Add `ANTHROPIC_API_KEY`, `WISPR_API_KEY`, and `INVIGILATOR_PASSCODE_HASH` as needed.
+* **Environment Variables:** Set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`; without a database, every restart deletes all exams. Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed.
 
 ### 2. Frontend (Static Site)
 * **Root Directory:** `frontend`

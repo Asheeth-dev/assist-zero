@@ -2,7 +2,7 @@ import { Lock, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { VoiceCheck } from '../components/VoiceCheck'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { announce, applySettings } from '../lib/a11y'
 import { api } from '../lib/api'
 import { normaliseTerm, termError } from '../lib/rules'
@@ -34,7 +34,7 @@ export function DictionaryPage() {
   }, [sid])
   useEffect(() => { void load() }, [load])
 
-  if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+  if (loadError) return <SessionLoadError message={loadError} onRetry={load} />
   if (!session) return <Loading label="Loading exam session…" />
   if (session.status !== 'setup') return <Frozen session={session} entry={audit[0]} />
 

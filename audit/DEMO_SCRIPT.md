@@ -30,7 +30,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 - **Voice badge says FALLBACK or OFFLINE:** say "keyboard always works", type a sentence into the answer box (autosaves), and keep going. The receipt story still works with the **Read my answer / Mark for review** buttons ("Button · no AI").
 - **Passcode rejected 5 times:** a 15-minute lockout per laptop. Restart the backend (this clears it), then use the right passcode.
 - **PDF error:** the message says the answers are safe. Show the result cards and the invigilator Verify instead.
-- **"This browser is not signed in to this exam session":** you opened the exam in another browser. Click Start demo exam again in Tab 1.
+- **"The server does not recognise this exam session":** the server restarted, or you opened the exam in another browser. Click Start demo exam again in Tab 1.
 
 ## Technical components on screen (for Q&A)
 | Moment | Component |
