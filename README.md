@@ -123,7 +123,7 @@ Assist Zero is configured for a two-service deployment on Render:
 ### 1. Backend (Docker Web Service)
 * **Root Directory:** `backend`
 * **Runtime:** `Docker` (uses `backend/Dockerfile` with Playwright Chromium & Noto Indic fonts)
-* **Environment Variables:** Set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`; without a database, every restart deletes all exams. Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed. Set `TRUSTED_PROXY_HOPS` (see `.env.example`) so one person's wrong passcodes do not lock everyone out.
+* **Environment Variables:** Set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`; without a database, every restart deletes all exams. Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed. `TRUSTED_PROXY_HOPS` defaults to 1 on Render, so one person's wrong passcodes lock out only their own IP; override it only if the backend log's `X-Forwarded-For` line shows more proxies (see `.env.example`).
 
 ### 2. Frontend (Static Site)
 * **Root Directory:** `frontend`
