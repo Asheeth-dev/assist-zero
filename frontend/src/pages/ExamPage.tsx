@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
 import { Blindfold } from '../components/exam/Blindfold'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, Steps } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { DownloadPdf } from '../components/DownloadPdf'
 import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
@@ -247,7 +247,7 @@ export function ExamPage() {
   }, [remaining, status, deadline, submit, say])
 
   // ------------------------------------------------------------ render
-  if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+  if (loadError) return <SessionLoadError message={loadError} onRetry={load} />
   if (!paper || !status) return <Loading label="Loading your exam…" />
   if (status === 'frozen') return <StartPanel sid={sid} onStarted={load} />
   if (submitted) return <Submitted sid={sid} result={submitted} answered={paper.questions.filter((x) => answers[x.id]?.attempted).length} total={paper.questions.length} />

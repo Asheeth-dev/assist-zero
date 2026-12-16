@@ -16,8 +16,19 @@ from .security import invigilator_hash
 logging.basicConfig(level=logging.INFO)
 
 
+def require_fixed_keys() -> None:
+    """An external database outlives this machine's generated keys: after a restart its answers could not be decrypted."""
+    if not settings.database_url or settings.database_url.startswith("sqlite"):
+        return
+    missing = [k for k in ("AUDIT_ENCRYPTION_KEY", "AUDIT_SIGNING_KEY") if not getattr(settings, k.lower())]
+    if missing:
+        raise RuntimeError(f"DATABASE_URL is set, so {' and '.join(missing)} must be set too. Without fixed keys, stored "
+                           "answers become unreadable after a restart. See .env.example for how to generate them.")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    require_fixed_keys()
     Base.metadata.create_all(engine)  # auto-init (SQLite fallback or fresh Postgres); Alembic for upgrades
     ledger.signing_key()
     crypto.encrypt("startup-check")  # loads or creates the field-encryption key
