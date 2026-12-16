@@ -5,6 +5,7 @@ import { ShortcutField } from '../components/ShortcutField'
 import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
 import { announce, applySettings, LANGUAGE_LABELS } from '../lib/a11y'
 import { api } from '../lib/api'
+import { speak } from '../lib/tts'
 import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type ExamSummary, type Language, type SimulatedProfile, type TimeAlert } from '../lib/types'
 
 const ALERTS: [TimeAlert, string][] = [['50%', '50% time left'], ['25%', '25% time left'], ['10m', '10 minutes left'], ['5m', '5 minutes left']]
@@ -48,11 +49,8 @@ export function SetupPage() {
 
   function previewVoice() {
     if (!('speechSynthesis' in window)) { announce('Text to speech is not available in this browser'); return }
-    speechSynthesis.cancel()
-    const u = new SpeechSynthesisUtterance(`This is the read-back voice at ${s.tts_rate.toFixed(1)} times speed.`)
-    u.rate = s.tts_rate
-    u.lang = language === 'hi' ? 'hi-IN' : language === 'kn' ? 'kn-IN' : 'en-IN'
-    speechSynthesis.speak(u)
+    void speak(`This is the read-back voice at ${s.tts_rate.toFixed(1)} times speed.`,
+      { rate: s.tts_rate, language, screenReaderMode: false })
   }
 
   async function create(from: 'demo' | 'form', body: Record<string, unknown>) {
