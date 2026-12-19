@@ -1,5 +1,7 @@
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { SESSION_LOST } from '../lib/api'
 
 export const inputCls =
   'w-full rounded-md border border-line bg-bg px-3 py-2 text-fg placeholder:text-muted disabled:opacity-70'
@@ -43,6 +45,17 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
       <XCircle aria-hidden className="mt-0.5 size-5 shrink-0 text-bad" />
       <p className="flex-1">{message}</p>
       {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Try again</button>}
+    </div>
+  )
+}
+
+/** A page could not load its exam session. A lost session offers a new exam, because retrying cannot bring it back. */
+export function SessionLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  if (message !== SESSION_LOST) return <ErrorBanner message={message} onRetry={onRetry} />
+  return (
+    <div className="space-y-4">
+      <ErrorBanner message={message} />
+      <Link to="/" className={btnPrimary}>Start a new exam</Link>
     </div>
   )
 }

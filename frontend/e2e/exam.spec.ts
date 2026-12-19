@@ -1,6 +1,8 @@
 // Speech transcripts are MOCKED (backend/tests/mock_wispr.py); audio capture, routing, grammars, ledger are real.
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { DB_FILE } from '../playwright.config'
 import { feedback, hold, startExam } from './helpers'
 
 const REFUSAL = 'Scribe mode only. I cannot provide answers or hints.'
@@ -124,4 +126,25 @@ test('a stale load after refresh cannot overwrite recovered typing', async ({ pa
   await page.reload()
   await page.waitForTimeout(2500)
   await expect(box).toHaveValue('Saved part. Unsaved part.')
+})
+
+test('typing straight through to time-over keeps the words, with saves along the way', async ({ page }) => {
+  const sid = await startExam(page)
+  // Move the server deadline to 8 s from now; the reload syncs the on-screen timer to it.
+  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=8)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
+  await page.reload()
+  const saves: number[] = []
+  page.on('response', (r) => { if (r.request().method() === 'PUT' && r.url().includes('/answers/Q1')) saves.push(r.status()) })
+  const box = page.locator('#ans-Q1')
+  let typed = ''
+  while (!(await page.getByRole('heading', { name: 'Exam submitted' }).isVisible())) {  // never pauses for 800 ms
+    const word = `w${typed.length} `
+    await box.pressSequentially(word, { delay: 15, timeout: 2000 }).catch(() => {})
+    typed += word
+  }
+  const saved: string = (await (await page.request.get(`/api/sessions/${sid}/state`)).json()).answers[0].content
+  expect(saves.length).toBeGreaterThanOrEqual(2)  // at least one save while typing, plus the final one at time-over
+  expect(saves.every((code) => code === 200)).toBe(true)  // the final save is not refused as "time is over"
+  expect(saved.length).toBeGreaterThan(typed.length - 20)  // only keystrokes after the timer hit zero may be missing
+  expect(typed.startsWith(saved.trim())).toBe(true)
 })

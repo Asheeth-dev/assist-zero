@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
 import { Blindfold } from '../components/exam/Blindfold'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, Steps } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { DownloadPdf } from '../components/DownloadPdf'
 import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
@@ -17,6 +17,7 @@ type Mode = 'IDLE' | 'DICTATE' | 'COMMAND'
 type SaveState = 'saved' | 'pending' | 'saving' | 'error'
 const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation' } as const
 const SAVE_DELAY_MS = 800
+const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
 
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
@@ -51,6 +52,7 @@ export function ExamPage() {
   const voice = useVoice(sid)
 
   const timers = useRef<Record<string, number>>({})
+  const unsavedSince = useRef<Record<string, number>>({})
   const loadGen = useRef(0)
   const live = useRef({ mode, current, busy, paper, status })
   useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
@@ -99,7 +101,7 @@ export function ExamPage() {
 
   // ------------------------------------------------------------ autosave of keyboard edits
   const save = useCallback(async (qid: string) => {
-    window.clearTimeout(timers.current[qid]); delete timers.current[qid]
+    window.clearTimeout(timers.current[qid]); delete timers.current[qid]; delete unsavedSince.current[qid]
     const value = store.get(`az:${sid}:draft:${qid}`)
     if (value === null) return
     setSaves((x) => ({ ...x, [qid]: 'saving' }))
@@ -121,7 +123,8 @@ export function ExamPage() {
     store.set(`az:${sid}:draft:${qid}`, v)
     setSaves((x) => ({ ...x, [qid]: 'pending' }))
     window.clearTimeout(timers.current[qid])
-    timers.current[qid] = window.setTimeout(() => void save(qid), SAVE_DELAY_MS)
+    const since = (unsavedSince.current[qid] ??= Date.now())
+    timers.current[qid] = window.setTimeout(() => void save(qid), Math.min(SAVE_DELAY_MS, since + SAVE_MAX_WAIT_MS - Date.now()))
   }, [sid, save])
 
   const flushSaves = useCallback(() => Promise.all(Object.keys(timers.current).map((q) => save(q))), [save])
@@ -247,7 +250,7 @@ export function ExamPage() {
   }, [remaining, status, deadline, submit, say])
 
   // ------------------------------------------------------------ render
-  if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+  if (loadError) return <SessionLoadError message={loadError} onRetry={load} />
   if (!paper || !status) return <Loading label="Loading your exam…" />
   if (status === 'frozen') return <StartPanel sid={sid} onStarted={load} />
   if (submitted) return <Submitted sid={sid} result={submitted} answered={paper.questions.filter((x) => answers[x.id]?.attempted).length} total={paper.questions.length} />

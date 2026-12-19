@@ -88,4 +88,4 @@ Audit date: 2026-11-28. Every row below was opened and read during the audit. Li
 | `README.md` | Accurate run instructions. **Claim "16 Playwright tests pass" did not hold in this audit** — see AUDIT_REPORT §Critical bugs. |
 | `THREAT_MODEL.md` | Good, mostly accurate. Claims lockout is "per session" — true, and that is exactly the bypass in finding S2. |
 | `.env.example` | Names only, no real values. Good. |
-| `audit/ARCHITECTURE_AND_FILE_MAP.md`, `BUILD_AND_TEST_REPORT.md`, `DEMO_SCRIPT.md`, `JUDGE_PREP_ORIGINAL.md` | Pre-existing AI-generated docs from the build. Not re-verified line by line; treat as marketing until checked. |
+| `audit/ARCHITECTURE_AND_FILE_MAP.md`, `BUILD_AND_TEST_REPORT.md`, `DEMO_SCRIPT.md` | Pre-existing AI-generated docs from the build. Not re-verified line by line; treat as marketing until checked. |

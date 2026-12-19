@@ -1,3 +1,6 @@
+/** A lost session and a wrong browser look the same to the server (401), so name every likely cause. */
+export const SESSION_LOST = 'The server does not recognise this exam session. It may have expired, been lost when the server restarted, or been started in another browser.'
+
 export class ApiError extends Error {
   readonly status: number
   constructor(message: string, status: number) { super(message); this.status = status }
@@ -28,8 +31,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   const data = await res.json().catch(() => undefined)
   if (!res.ok) {
     const msg = readable(data?.detail, res.status)
-    // A student cookie belongs to one browser: say how to recover, not just what failed.
-    throw new ApiError(res.status === 401 && path.startsWith('/sessions/') ? `${msg} Use the browser that started this exam, or start a new one from the home page.` : msg, res.status)
+    throw new ApiError(res.status === 401 && path.startsWith('/sessions/') ? SESSION_LOST : msg, res.status)
   }
   return data as T
 }

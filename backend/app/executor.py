@@ -15,7 +15,7 @@ from .api import exam_or_404
 from .grammar_code import append_code, compile_line, fragment, spoken_code, spoken_line
 from .grammar_math import compile_math
 from .integrity import check as integrity
-from .integrity import essay_text, find_verbatim, join_prose, normalise
+from .integrity import WORD, essay_text, find_verbatim, join_prose, normalise
 from .models import Answer, ExamSession
 from .router import Route, RouterUnavailable
 
@@ -73,7 +73,7 @@ def require_active(s: ExamSession) -> None:
         raise ActionError("This exam has been submitted. Answers are locked.")
     if s.status != "in_progress":
         raise ActionError("The exam has not started yet.")
-    if remaining_seconds(s) <= 0:
+    if s.ends_at and now() >= _aware(s.ends_at):  # not remaining_seconds(): its whole seconds end the exam up to 1 s early
         raise ActionError("Time is over. Your answers are saved and locked.")
 
 
@@ -89,7 +89,7 @@ def render(q: dict, a: Answer | None) -> dict:
     content = a.content if a else ""
     out = {"question_id": q["id"], "type": q["type"], "content": content,
            "marked_for_review": bool(a and a.marked_for_review), "attempted": bool(content.strip()),
-           "word_count": len(re.findall(r"\w+", content))}
+           "word_count": len(WORD.findall(content))}
     if q["type"] == "math":
         out["math"] = [compile_math(line) for line in content.split("\n") if line.strip()]
     return out
@@ -131,10 +131,9 @@ def submit(db: Session, s: ExamSession) -> None:
     if s.status != "in_progress":
         raise ActionError("Only a started exam can be submitted.")
     answers = {a.question_id: a.content for a in db.scalars(select(Answer).where(Answer.session_id == s.id))}
-    last = _log(db, s, "SUBMITTED", {"answers_sha256": {k: sha(v) for k, v in sorted(answers.items())},
-                                     "answer_script_sha256": sha(ledger.canonical_json(answers).decode()),
-                                     "time_remaining_s": remaining_seconds(s)})
-    entry = ledger.entries(db, s.id)[last - 1]
+    entry = ledger.append(db, s.id, "SUBMITTED", {"answers_sha256": {k: sha(v) for k, v in sorted(answers.items())},
+                                                  "answer_script_sha256": sha(ledger.canonical_json(answers).decode()),
+                                                  "time_remaining_s": remaining_seconds(s)})
     s.status, s.submitted_at = "submitted", now()
     s.final_root_hash = entry.entry_hash
     s.final_signature = ledger.sign(ledger.root_message(s.id, entry.entry_hash))

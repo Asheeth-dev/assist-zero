@@ -104,11 +104,14 @@ def append(db: Session, session_id: str, event_type: str, payload: dict) -> Audi
     return entry
 
 
-def verify(session_id: str, rows: list[dict], public_key_b64: str, final_root: dict | None = None) -> dict:
-    """rows: dicts with seq,event_type,payload(stored form),timestamp,prev_hash,entry_hash,signature."""
+def verify(session_id: str, rows: list[dict], public_key_b64: str, final_root: dict | None = None,
+           after: tuple[int, str] | None = None) -> dict:
+    """rows: dicts with seq,event_type,payload(stored form),timestamp,prev_hash,entry_hash,signature.
+    after: (seq, entry_hash) of an entry already verified; rows then continue the chain from it."""
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64))
-    errors, prev = [], genesis_hash(session_id)
-    for i, r in enumerate(rows, start=1):
+    seq0, prev = after or (0, genesis_hash(session_id))
+    errors = []
+    for i, r in enumerate(rows, start=seq0 + 1):
         if r["seq"] != i:
             errors.append({"seq": r["seq"], "reason": f"sequence gap: expected {i}"})
         if r["prev_hash"] != prev:
@@ -127,8 +130,8 @@ def verify(session_id: str, rows: list[dict], public_key_b64: str, final_root: d
             pub.verify(base64.b64decode(final_root["signature"]), root_message(session_id, final_root["root_hash"]))
         except (InvalidSignature, ValueError):
             errors.append({"seq": None, "reason": "final root signature invalid"})
-    return {"valid": not errors and bool(rows), "entries_checked": len(rows), "root_hash": prev if rows else None,
-            "errors": errors}
+    return {"valid": not errors and bool(rows or after), "entries_checked": len(rows),
+            "root_hash": prev if rows or after else None, "errors": errors}
 
 
 def row_dict(e: AuditEntry) -> dict:

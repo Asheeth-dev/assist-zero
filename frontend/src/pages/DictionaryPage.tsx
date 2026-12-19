@@ -2,7 +2,7 @@ import { Lock, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { VoiceCheck } from '../components/VoiceCheck'
-import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
+import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { announce, applySettings } from '../lib/a11y'
 import { api } from '../lib/api'
 import { normaliseTerm, termError } from '../lib/rules'
@@ -34,7 +34,7 @@ export function DictionaryPage() {
   }, [sid])
   useEffect(() => { void load() }, [load])
 
-  if (loadError) return <ErrorBanner message={loadError} onRetry={load} />
+  if (loadError) return <SessionLoadError message={loadError} onRetry={load} />
   if (!session) return <Loading label="Loading exam session…" />
   if (session.status !== 'setup') return <Frozen session={session} entry={audit[0]} />
 
@@ -77,7 +77,7 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
   async function importMcp() {
     setImporting(true); setImportMsg(null)
     try {
-      const got = await api<DictTerm[]>(`/sessions/${sid}/dictionary/mcp-import`, { body: { query } })
+      const got = await api<DictTerm[]>(`/sessions/${sid}/dictionary/mcp-import`, { body: { query, invigilator_passcode: passcode } })
       const fresh = got.filter((g) => !has(g.term))
       setTerms((p) => [...p, ...fresh])
       const msg = `Imported ${fresh.length} new term${fresh.length === 1 ? '' : 's'} from Wispr Flow for review.`
@@ -110,12 +110,12 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
         {!mcp ? <Loading label="Checking Wispr Flow MCP connection…" /> : mcp.state === 'CONNECTED' ? (
           <>
             <p><Badge tone="ok">CONNECTED</Badge> <span className="ml-2 text-sm">{mcp.detail}</span></p>
-            <p className="text-sm text-muted">Reads the invigilator's Wispr Flow scratchpad notes matching the search and extracts single terms only. Every imported term still needs approval below.</p>
+            <p className="text-sm text-muted">Reads the invigilator's Wispr Flow scratchpad notes matching the search and extracts single terms only, so it needs the invigilator passcode (entered under Invigilator approval). Every imported term still needs approval below.</p>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Search scratchpad notes for" htmlFor="mcp-q">
                 <input id="mcp-q" className={inputCls} maxLength={80} value={query} onChange={(e) => setQuery(e.target.value)} />
               </Field>
-              <button type="button" className={btnSecondary} onClick={importMcp} disabled={importing || !query.trim()}>
+              <button type="button" className={btnSecondary} onClick={importMcp} disabled={importing || !query.trim() || !passcode}>
                 {importing ? 'Importing from Wispr Flow…' : 'Import terms'}
               </button>
             </div>

@@ -57,3 +57,25 @@ def test_pdfs_after_submission_with_indic_text_math_and_code(client):
     assert "Invigilator Audit Certificate" in ctext and "CHAIN VERIFIED" in ctext and "verify_audit.py" in ctext
     assert "not findings of misconduct" in ctext and "What is the answer" not in ctext  # neutral, no transcript
     assert client.get(f"/api/sessions/{sid}/documents/nope.pdf").status_code == 404
+
+
+def test_simultaneous_downloads_serve_one_stored_copy(client, monkeypatch):
+    """Regression: two downloads at once both rendered, and the second insert crashed with HTTP 500."""
+    import base64
+
+    from app import pdf
+    from app.db import SessionLocal
+    from app.models import Document
+
+    sid = make_started(client)
+    client.post(f"/api/sessions/{sid}/submit")
+
+    def racing_render(body, title):  # the other request finishes rendering first and stores its copy
+        with SessionLocal() as db:
+            db.add(Document(session_id=sid, kind="answer-script", sha256="0" * 64, content=base64.b64encode(b"%PDF-first").decode()))
+            db.commit()
+        return b"%PDF-second"
+
+    monkeypatch.setattr(pdf, "render", racing_render)
+    r = client.get(f"/api/sessions/{sid}/documents/answer-script.pdf")
+    assert r.status_code == 200 and r.content == b"%PDF-first"
