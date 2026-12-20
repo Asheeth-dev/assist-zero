@@ -134,6 +134,20 @@ def verify(sid: str, db: Session = Depends(get_db)):
     return integrity(db, s, full=True) | {"public_key": ledger.public_key_b64(), "verified_at": datetime.now(UTC)}
 
 
+@api.post("/sessions/{sid}/submit", dependencies=[INV])
+def submit_for_candidate(sid: str, db: Session = Depends(get_db)):
+    """Only the candidate's own browser holds their cookie. If it is gone after time-over, the invigilator finalises."""
+    from .exam_api import run
+
+    def finalise(db: Session, s: ExamSession) -> dict:
+        if s.status == "in_progress" and not executor.time_over(s):
+            raise executor.ActionError("The candidate still has time left. Only an exam whose time is over can be submitted here.")
+        executor.submit(db, s, by="invigilator")
+        return {"status": s.status, "final_root_hash": s.final_root_hash}
+
+    return run(db, sid, finalise)
+
+
 @api.get("/sessions/{sid}/documents/{kind}.pdf", dependencies=[INV])
 def invigilator_pdf(sid: str, kind: str, db: Session = Depends(get_db)):
     from .exam_api import pdf_response

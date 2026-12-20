@@ -20,6 +20,13 @@ def test_compensatory_time_is_prorated(client):
     assert (r["duration_minutes"], r["total_minutes"]) == (90, 120)
 
 
+def test_compensatory_time_rounds_half_up_like_the_setup_screen(client):
+    """Regression: Python's round() took 12.5 extra minutes down to 12 while the setup screen showed 63 minutes."""
+    r = client.post("/api/sessions", json={"candidate_name": "A", "exam_id": EXAM, "duration_minutes": 50,
+                                           "compensatory_minutes_per_hour": 15}).json()
+    assert r["total_minutes"] == 63
+
+
 def test_rejects_bad_setup_input(client):
     bad = [{"candidate_name": "", "exam_id": EXAM},
            {"candidate_name": "A", "exam_id": "NOPE"},

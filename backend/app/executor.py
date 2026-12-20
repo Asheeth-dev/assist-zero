@@ -68,12 +68,16 @@ def answer(db: Session, sid: str, qid: str) -> Answer:
     return a
 
 
+def time_over(s: ExamSession) -> bool:
+    return bool(s.ends_at) and now() >= _aware(s.ends_at)  # not remaining_seconds(): its whole seconds end it up to 1 s early
+
+
 def require_active(s: ExamSession) -> None:
     if s.status == "submitted":
         raise ActionError("This exam has been submitted. Answers are locked.")
     if s.status != "in_progress":
         raise ActionError("The exam has not started yet.")
-    if s.ends_at and now() >= _aware(s.ends_at):  # not remaining_seconds(): its whole seconds end the exam up to 1 s early
+    if time_over(s):
         raise ActionError("Time is over. Your answers are saved and locked.")
 
 
@@ -125,7 +129,7 @@ def start(db: Session, s: ExamSession) -> None:
                                      "question_ids": [q["id"] for q in questions(s)]})
 
 
-def submit(db: Session, s: ExamSession) -> None:
+def submit(db: Session, s: ExamSession, by: str = "candidate") -> None:
     if s.status == "submitted":
         return
     if s.status != "in_progress":
@@ -133,7 +137,7 @@ def submit(db: Session, s: ExamSession) -> None:
     answers = {a.question_id: a.content for a in db.scalars(select(Answer).where(Answer.session_id == s.id))}
     entry = ledger.append(db, s.id, "SUBMITTED", {"answers_sha256": {k: sha(v) for k, v in sorted(answers.items())},
                                                   "answer_script_sha256": sha(ledger.canonical_json(answers).decode()),
-                                                  "time_remaining_s": remaining_seconds(s)})
+                                                  "time_remaining_s": remaining_seconds(s), "submitted_by": by})
     s.status, s.submitted_at = "submitted", now()
     s.final_root_hash = entry.entry_hash
     s.final_signature = ledger.sign(ledger.root_message(s.id, entry.entry_hash))
@@ -181,10 +185,14 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
     require_active(s)
     q = question(s, qid)
     t = normalise(transcript)
-    if cat := policy.check(t):
+    count = len(questions(s))
+    off = router.offline(t, count)
+    # An edit only rewrites the candidate's own words (like dictation, which the guard never reads): "replace prove
+    # with show" is not a request for help.
+    if (not off or off[0] != "edit_answer") and (cat := policy.check(t)):
         return _malpractice(db, s, q, t, cat, "policy_guard")
 
-    route, note, count = None, None, len(questions(s))
+    route, note = None, None
     try:
         name, args = router.claude(t, q["number"], q["type"], count, claude_client)
         model = router.validated(name, args)
@@ -193,7 +201,7 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
         note = str(e)
         if "rejected" in note or "verbatim" in note:
             _log(db, s, "COMMAND_REJECTED", {"router": "claude", "reason": note, "transcript": t, "question_id": q["id"]})
-    if route is None and (off := router.offline(t, count)):
+    if route is None and off:
         route = _anchor(Route(off[0], router.validated(*off).model_dump(), "offline_rules"), t, strict=False)
     if route is None:
         seq = _log(db, s, "COMMAND_UNRECOGNISED", {"transcript": t, "question_id": q["id"], "router_note": note})
