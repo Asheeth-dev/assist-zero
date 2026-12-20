@@ -1,10 +1,14 @@
+from datetime import timedelta
+
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app import executor
 from app.auth import login_lockout
 from app.config import settings
-from app.db import engine
+from app.db import SessionLocal, engine
 from app.main import app
+from app.models import ExamSession
 from tests.conftest import make_started
 
 EXAM = "GATE-CS-SAMPLE-2026"
@@ -135,3 +139,22 @@ def test_dashboard_polls_check_only_new_entries_and_verify_rechecks_all(client, 
     v = inv.post(f"/api/invigilator/sessions/{sid}/verify").json()  # the explicit check always starts from the beginning
     assert v["badge"] == "CHAIN_INVALID" and checked[-1] == 3
     assert poll()["badge"] == "CHAIN_INVALID"  # and the polls stop trusting the earlier result
+
+
+def test_invigilator_can_submit_an_exam_whose_time_is_over():
+    """Only the candidate's browser holds their cookie; if it dies, the invigilator must still be able to finalise."""
+    student, inv = fresh(), invigilator()
+    sid = make_started(student)
+    student.put(f"/api/sessions/{sid}/answers/Q1", json={"content": "saved before the laptop died"})
+    assert inv.post(f"/api/invigilator/sessions/{sid}/submit").status_code == 409  # the candidate still has time
+    with SessionLocal() as db:
+        db.get(ExamSession, sid).ends_at = executor.now() - timedelta(seconds=1)
+        db.commit()
+    assert student.post(f"/api/invigilator/sessions/{sid}/submit").status_code == 401  # a student cookie is not enough
+    r = inv.post(f"/api/invigilator/sessions/{sid}/submit")
+    assert r.status_code == 200 and r.json()["status"] == "submitted"
+    assert inv.post(f"/api/invigilator/sessions/{sid}/verify").json()["finalised"]
+    last = inv.get(f"/api/invigilator/sessions/{sid}").json()["events"][-1]
+    assert last["event_type"] == "SUBMITTED" and last["payload"]["submitted_by"] == "invigilator"
+    pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/answer-script.pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")

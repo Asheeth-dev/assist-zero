@@ -59,7 +59,7 @@ def simulated_profiles():
 def create_session(body: SessionCreate, response: Response, db: Session = Depends(get_db)):
     exam = exam_or_404(body.exam_id)
     duration = body.duration_minutes or exam["duration_minutes"]
-    extra = round(duration * body.compensatory_minutes_per_hour / 60)
+    extra = (duration * body.compensatory_minutes_per_hour + 30) // 60  # half up, as the setup screen shows it
     s = ExamSession(candidate_name=body.candidate_name, udid=body.udid or None, udid_simulated=body.udid_simulated,
                     exam_id=body.exam_id, subject=exam["subject"], language=body.language,
                     duration_minutes=duration, compensatory_minutes_per_hour=body.compensatory_minutes_per_hour,
