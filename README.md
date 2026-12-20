@@ -3,9 +3,9 @@
 # Assist Zero
 
 **Voice-first digital exam scribe for blind and low-vision students.**  
-*The student supplies every word; the AI never answers.*
+*The student supplies every word. The AI never answers. Every action is signed, so examiners can check instead of trust.*
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-assist--zero--1.onrender.com-2ea44f?style=for-the-badge)](https://assist-zero-1.onrender.com)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-assist--zero.netlify.app-2ea44f?style=for-the-badge)](https://assist-zero.netlify.app)
 [![API Docs](https://img.shields.io/badge/API%20Docs-Swagger-009688?style=for-the-badge)](https://assist-zero.onrender.com/docs)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -15,46 +15,47 @@
 
 ---
 
-## Live Deployment
+## Live deployment
 
 | Service | URL | Notes |
 | :--- | :--- | :--- |
-| **Exam Workstation** | https://assist-zero-1.onrender.com | Candidate pre-exam setup & exam interface |
-| **Invigilator Dashboard** | https://assist-zero-1.onrender.com/invigilator | Passcode-protected session & audit console |
-| **Backend API (Swagger)** | https://assist-zero.onrender.com/docs | Interactive FastAPI documentation |
+| **Exam workstation** | https://assist-zero.netlify.app | Candidate setup and exam console (Netlify) |
+| **Invigilator dashboard** | https://assist-zero.netlify.app/invigilator | Passcode-protected; see [Invigilator passcode](#invigilator-passcode) |
+| **Mirror** | https://assist-zero-1.onrender.com | The same app on a Render static site |
+| **Backend API (Swagger)** | https://assist-zero.onrender.com/docs | FastAPI on Render; both frontends proxy `/api/*` to it |
 
-> **Free-Tier Notice:** Hosted on Render's free tier. If the backend has been idle for 15+ minutes, the first request may take ~50 seconds to wake up.
-
----
-
-## The Problem
-
-Blind and low-vision students across India rely on human scribes to write high-stakes exams. In practice, human scribes are scarce, often unfamiliar with technical or STEM vocabulary, and introduce transcription errors, fatigue, and anxiety. Meanwhile, standard AI tools cannot be used in exam halls because they can generate or hint at answers.
-
-## The Solution
-
-**Assist Zero** is a deterministic, voice-first exam workstation built specifically for high-stakes academic integrity. It replaces human scribes with a strict **dual-plane architecture** that separates dictation from navigation commands, blocks any attempt to solicit answers, and logs every action in a tamper-evident cryptographic audit trail.
+> **Free-tier notice:** the backend runs on Render's free tier. After 15 minutes without traffic it sleeps, and the first request can take about 50 seconds while it wakes. If the first page load shows a connection error, wait a minute and retry.
 
 ---
 
-## Core Architecture
+## The problem
+
+Blind and low-vision students in India sit written exams through human scribes. Scribes are hard to find, mishear technical words, cannot write equations or code, and leave no record of who actually wrote the answer. General AI tools are not allowed in exam halls, because they can generate or hint at answers.
+
+## The solution
+
+Assist Zero lets the student write the exam themselves, by voice, and proves that the AI never helped. It separates two kinds of speech:
+
+* **DICTATE** writes the student's words into the answer, word for word. No AI is involved.
+* **COMMAND** is a remote control. It can move between questions, read back, edit and mark for review. The AI may only pick one of six fixed tools, and it can never add words of its own.
+
+Every action is written to a signed, tamper-evident audit trail that the invigilator can verify in one click, and that anyone can re-check with only a public key.
 
 ```mermaid
 flowchart TD
-    A["<b>Student Voice / Keyboard</b>"]:::input --> B{"<b>Mode Separation</b>"}:::decision
+    A["<b>Student voice / keyboard</b>"]:::input --> B{"<b>Hold DICTATE or COMMAND</b>"}:::decision
 
-    B -->|"Dictate Mode"| C["<b>Wispr Flow / Web Speech</b>"]:::dictate
-    C --> D["<b>Verbatim Answer Script</b>"]:::safe
+    B -->|"DICTATE"| C["<b>Wispr Flow / browser speech</b>"]:::dictate
+    C --> D["<b>Verbatim answer</b><br/>spoken punctuation, maths and code formatted, never solved"]:::safe
 
-    B -->|"Command Mode"| E["<b>Zero-Assist Intent Router</b><br/>Claude API / Offline Guard"]:::command
-    E --> F{"<b>Policy Check</b>"}:::decision
+    B -->|"COMMAND"| F{"<b>Policy guard</b><br/>deterministic rules"}:::decision
+    F -->|"Request for answers or hints"| G["<b>Refused in the student's language, logged</b>"]:::blocked
+    F -->|"Allowed"| E["<b>Intent router</b><br/>Claude picks 1 of 6 tools, or offline rules"]:::command
+    E -->|"Navigate / read back / edit"| D
 
-    F -->|"Navigation / Edit"| D
-    F -->|"Malpractice / Answer Request"| G["<b>Blocked & Refused</b>"]:::blocked
-
-    D --> H[("<b>SHA-256 Audit Ledger</b>")]:::audit
+    D --> H[("<b>Signed audit ledger</b><br/>SHA-256 chain + Ed25519, AES-256-GCM at rest")]:::audit
     G --> H
-    H --> I["<b>Invigilator Dashboard & PDF Export</b>"]:::output
+    H --> I["<b>Invigilator dashboard, answer script & audit certificate PDFs</b>"]:::output
 
     classDef input fill:#1e293b,stroke:#94a3b8,stroke-width:2px,color:#ffffff
     classDef decision fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#ffffff
@@ -68,68 +69,163 @@ flowchart TD
 
 ---
 
-## Key Features
+## Key features
 
-* **Strict Dictate vs. Command Separation**  
-  Dictation writes the student's exact words verbatim into the answer box. Command mode handles navigation, reading back, and formatting without ever generating or suggesting exam content.
-* **Zero-Assist Policy Guard (with Offline Fallback)**  
-  Routes commands through Anthropic Claude with strict tool-only boundaries. If `ANTHROPIC_API_KEY` is unset, it automatically falls back to a built-in deterministic offline rule-based policy guard.
-* **Voice-First Capture (with Browser Fallback)**  
-  Integrates Wispr Flow speech streaming for accurate technical dictation, with automatic fallback to the browser Web Speech API when `WISPR_API_KEY` is not configured.
-* **Pre-Exam Dictionary Freeze**  
-  Locks approved domain-specific and technical vocabulary before the exam timer begins so specialized terms transcribe accurately without runtime tampering.
-* **Cryptographic Audit Ledger**  
-  Every dictation event, command, UI action, and blocked malpractice attempt is sequentially hashed (SHA-256) and verifiable via the Invigilator Dashboard.
-* **Multilingual PDF Export**  
-  Generates clean, printable answer scripts and audit reports using headless Chromium (Playwright) with Noto Indic font support.
-* **Privacy & Compliance by Design**  
-  No raw audio retention; designed to run on a standard laptop and headset with encrypted, auditable session logs.
-
----
-
-## Tech Stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React, Vite, High-Contrast Accessible UI |
-| **Backend** | Python 3.12+, FastAPI, `uv`, Uvicorn |
-| **AI & Speech** | Anthropic Claude API, Wispr Flow (with built-in offline & Web Speech fallbacks) |
-| **PDF Engine** | Playwright (Headless Chromium) + Noto Indic Fonts |
-| **Infrastructure** | Render (Docker Web Service + Static Site with `/api/*` rewrite proxy) |
+* **Hold-to-talk voice control.** Hold **Hold to dictate** (`Ctrl+Shift+D`) or **Hold for command** (`Ctrl+Shift+K`), speak, and release. The buttons work by touch on phones and tablets, and the keys can be changed in setup.
+* **Verbatim dictation.** Spoken punctuation ("comma", "full stop", "new paragraph") becomes punctuation, and nothing else changes. Spoken maths becomes typeset notation ("T of n equals 2 T of n over 2 plus n" → T(n) = 2T(n/2) + n), and spoken code becomes Python. Neither is ever solved, completed or corrected.
+* **Zero-assist policy guard.** A deterministic guard refuses requests for answers, hints, formulas, explanations or code fixes before any AI sees them. Refusals are logged neutrally, not as an accusation. Edits of the student's own words, such as "replace prove with show", are never refused. Claude only routes commands to one of six tools, and every word it passes on must be copied exactly from what the student said. Without `ANTHROPIC_API_KEY`, offline rules route commands instead.
+* **Pre-exam word list.** The invigilator approves the technical terms the speech engine should expect, such as "Dijkstra", and freezes the list with the passcode. That approval becomes entry #1 of the audit trail.
+* **Signed, encrypted audit trail.**
+  * Every entry is SHA-256 hash-chained and Ed25519-signed, and the final root is signed at submission.
+  * Answers, the scratchpad and audit payloads are encrypted with AES-256-GCM.
+  * [`verify_audit.py`](verify_audit.py) re-checks a whole exam with only the public key, without decrypting anything.
+* **Invigilator dashboard.**
+  * Live progress and an audit feed that refreshes every 3 seconds, showing each change as a diff.
+  * Refused requests are marked. One click re-checks every hash and signature.
+  * The student's private scratchpad is never shown.
+  * If a candidate's browser is gone after time is over, the invigilator can submit the exam on their behalf.
+* **Fair timing.**
+  * The timer runs on the server and includes compensatory time: 20 minutes per hour by default, rounded the same way the setup screen shows it.
+  * Audio alerts announce the time left.
+  * Typing autosaves at least every 5 seconds, so no words are lost at time-over.
+* **Accessible by design.**
+  * Display: contrast themes, font size and zoom.
+  * Speech: screen-reader mode, and an adjustable read-back speech rate with a Preview button.
+  * Blindfold mode (`Alt+Shift+B`) hides the screen while everything else keeps working.
+* **Multilingual.** English, Hinglish, Hindi and Kannada. Word counts and integrity checks handle Indic vowel signs, and the PDFs use Noto Indic fonts.
+* **PDF documents.** An official answer script and an invigilator audit certificate, rendered by headless Chromium.
+* **Privacy.** No audio is ever recorded or stored. Audio goes straight from the browser to the speech provider, and only the text is kept.
 
 ---
 
-## Project Structure
+## What's new
 
-```text
-assist-zero/
-├── backend/
-│   ├── app/                # FastAPI routes, policy guard, audit ledger, PDF generator
-│   ├── Dockerfile          # Production container (Python 3.12 + Playwright Chromium + Noto fonts)
-│   └── pyproject.toml      # uv dependency configuration
-├── frontend/
-│   ├── src/                # React views (Pre-Exam Setup, Exam Workspace, Invigilator Dashboard)
-│   └── package.json        # Vite & React scripts
-└── .env.example            # Optional API keys & invigilator passcode configuration
+**Latest fixes** ([`fd7ae8e`](https://github.com/bhavik-J/assist-zero/commit/fd7ae8e))
+* Compensatory time now rounds half up on the server, matching the setup screen. A 50-minute paper at 15 min/hour gets 63 minutes, not 62.
+* Voice edits that contain words like "prove", "formula" or "hint" (for example "replace prove with show") are no longer refused and logged as help requests.
+* Invigilators can submit an exam whose time is over when the candidate's browser is gone. The signed record and PDFs can then still be produced, and the audit trail records who submitted.
+
+**Audit fixes** ([#3](https://github.com/bhavik-J/assist-zero/pull/3), [#4](https://github.com/bhavik-J/assist-zero/pull/4))
+* No more lost words at time-over: typing saves at least every 5 seconds, and the deadline is checked to the exact moment.
+* Simultaneous PDF downloads no longer fail.
+* Wrong passcodes lock out only the person who typed them, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
+* Dashboard refreshes re-verify only new audit entries, which makes them much faster. **Verify chain integrity** still checks everything.
+* The Wispr Flow MCP glossary import now needs the invigilator passcode.
+* Hindi and Kannada word counts and integrity checks are correct.
+* A blocked microphone no longer causes an unhandled error, and the site has a favicon.
+
+**Reliability** ([#1](https://github.com/bhavik-J/assist-zero/pull/1), [#2](https://github.com/bhavik-J/assist-zero/pull/2))
+* The voice Preview and read-back speech work reliably. If the browser's speech gets stuck, the text goes to the screen reader instead, and Preview warns when the browser cannot speak.
+* A lost session (server restart, or a different browser) shows a clear explanation.
+* The server refuses to start with an external database unless fixed encryption and signing keys are set, so stored answers can never become unreadable.
+
+**Deployment**
+* The frontend is also deployed on Netlify ([`frontend/netlify.toml`](frontend/netlify.toml)), with `/api` proxied to the Render backend.
+
+---
+
+## Try the demo
+
+1. Open **https://assist-zero.netlify.app** and click **Start demo exam**. This uses the simulated profile *Ananya Rao* and the sample GATE Computer Science paper.
+2. Enter the [invigilator passcode](#invigilator-passcode) and click **Approve & freeze** to lock the word list.
+3. Click **Go to exam console**, then **Start exam**.
+4. Hold **Hold to dictate** and speak an answer.
+5. Hold **Hold for command** and try "go to question 2", "read my answer" or "replace *a word* with *another word*".
+6. To see a refusal, ask "what is the answer to question 2".
+7. In another browser, open **/invigilator** and sign in to watch the live feed. Click **Verify chain integrity**.
+8. Back on the exam, click **Submit exam**, then download the answer script and audit certificate.
+
+---
+
+## Invigilator passcode
+
+The same passcode signs in to the dashboard, approves the word list on the candidate's screen, and unlocks the Wispr Flow glossary import. Five wrong attempts lock that client out for 15 minutes.
+
+* **Not configured (development and the demo):** if `INVIGILATOR_PASSCODE_HASH` is empty, the backend makes up a random passcode at every start and prints it in its log. On Render, open the backend service's **Logs** and search for `dev invigilator passcode`. It changes every time the backend restarts.
+* **Your own passcode:** store only its scrypt hash.
+
+  ```bash
+  cd backend && uv run python -m app.security hash 'your-passcode'
+  ```
+
+  Put the printed `scrypt$…` value in `INVIGILATOR_PASSCODE_HASH`.
+
+---
+
+## Run it locally
+
+Requirements: Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Node.js 22.
+
+```bash
+# Backend: http://localhost:8000 (API docs at /docs)
+cd backend
+uv sync
+uv run playwright install chromium   # needed only for the PDFs
+uv run uvicorn app.main:app --reload
 ```
 
+```bash
+# Frontend: http://localhost:5173 (proxies /api to the backend)
+cd frontend
+npm install
+npm run dev
+```
+
+With no configuration, the backend uses SQLite (`backend/assist_zero.db`), generates development keys in `backend/.keys/`, and prints a development invigilator passcode. Copy [`.env.example`](.env.example) to `.env` in the repo root to change anything.
+
 ---
 
+## Configuration
 
-## Deployment on Render
+| Variable | What it is for | When empty |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Postgres for persistent exams | SQLite; on Render it is wiped at every restart |
+| `AUDIT_SIGNING_KEY`, `AUDIT_ENCRYPTION_KEY` | Fixed Ed25519 signing key and AES-256-GCM key (base64, 32 bytes). **Required with `DATABASE_URL`** | Development keys in `backend/.keys/` |
+| `INVIGILATOR_PASSCODE_HASH` | Your own invigilator passcode | A random passcode at every start |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the backend, so lockouts count per person | 1 on Render, 0 elsewhere |
+| `ANTHROPIC_API_KEY` | Claude routing for COMMAND mode | Offline rules |
+| `WISPR_API_KEY` | Wispr Flow real-time speech | Browser speech recognition |
+| `PDF_CHROMIUM_PATH` | Your own Chromium for PDFs | Playwright's Chromium |
 
-Assist Zero is configured for a two-service deployment on Render:
+To generate a key, run this once for each of the two keys:
 
-### 1. Backend (Docker Web Service)
-* **Root Directory:** `backend`
-* **Runtime:** `Docker` (uses `backend/Dockerfile` with Playwright Chromium & Noto Indic fonts)
-* **Environment Variables:** Set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`; without a database, every restart deletes all exams. Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed. `TRUSTED_PROXY_HOPS` defaults to 1 on Render, so one person's wrong passcodes lock out only their own IP; override it only if the backend log's `X-Forwarded-For` line shows more proxies (see `.env.example`).
+```bash
+python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+```
 
-### 2. Frontend (Static Site)
-* **Root Directory:** `frontend`
-* **Build Command:** `npm install && npm run build`
-* **Publish Directory:** `dist`
-* **Redirects/Rewrites** *(must be in this exact order)*:
+Every other setting is described in [`.env.example`](.env.example).
+
+---
+
+## Testing
+
+```bash
+cd backend && uv run pytest -q                                 # API, ledger, grammars, policy, PDFs
+cd frontend && npm test && npm run typecheck && npm run lint   # unit tests, types, lint
+cd frontend && npm run e2e                                     # Playwright end-to-end in Chromium
+```
+
+The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite.
+
+---
+
+## Deployment
+
+### Backend: Render (Docker web service)
+* **Root directory:** `backend`.
+* **Runtime:** Docker. `backend/Dockerfile` includes Playwright Chromium and the Noto Indic fonts.
+* **Environment:**
+  * For real use, set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`. Without a database, every restart deletes all exams.
+  * Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed.
+
+### Frontend: Netlify
+[`frontend/netlify.toml`](frontend/netlify.toml) sets up the build (`npm run build`, publishing `dist`). It also proxies `/api/*` to the Render backend, which keeps sign-in cookies first-party, and serves `index.html` for every app route. Connect the repo with base directory `frontend`.
+
+Netlify adds a proxy in front of Render's. After one passcode attempt through Netlify, read the backend log's `X-Forwarded-For` line. If it lists one more address than before, raise `TRUSTED_PROXY_HOPS` by one.
+
+### Frontend: Render static site (alternative)
+* **Root directory:** `frontend`. **Build command:** `npm install && npm run build`. **Publish directory:** `dist`.
+* **Rewrites**, in this exact order:
 
 | Order | Source | Destination | Action |
 | :---: | :--- | :--- | :--- |
@@ -138,9 +234,39 @@ Assist Zero is configured for a two-service deployment on Render:
 
 ---
 
-## Testing the Demo
+## Verify an exam independently
 
-1. Open **[assist-zero-1.onrender.com](https://assist-zero-1.onrender.com)** and select a simulated candidate profile.
-2. Freeze the pre-exam dictionary and start the exam.
-3. Dictate or type an answer in **Dictate Mode**, then switch to **Command Mode** and try asking for an answer to verify the zero-assist refusal.
-4. Open **`/invigilator`** (grab the dev passcode from your Render backend **Logs** tab) to inspect the SHA-256 audit ledger and export PDFs.
+The audit certificate PDF lists the session, the final root hash and the public key. Anyone can re-check the exam without access to the answers:
+
+1. In the candidate's browser, open `/api/sessions/<session-id>/audit/export` and save it as `bundle.json`. The route needs that browser's session cookie.
+2. Run the verifier with the public key printed on the certificate, so you don't have to trust the key inside the bundle:
+
+```bash
+pip install cryptography
+python verify_audit.py bundle.json --public-key <key from the certificate>
+```
+
+Any edited, deleted or reordered entry makes the check fail.
+
+---
+
+## Project structure
+
+```text
+assist-zero/
+├── backend/
+│   ├── app/              # FastAPI app: routes, executor, policy guard, router, grammars, audit ledger, PDFs
+│   ├── data/             # Sample GATE CS paper and simulated candidate profiles
+│   ├── migrations/       # Alembic migrations
+│   ├── tests/            # pytest suite, plus the mock Wispr Flow server used end to end
+│   ├── Dockerfile        # Production image: Python 3.12, Playwright Chromium, Noto fonts
+│   └── pyproject.toml    # uv dependencies
+├── frontend/
+│   ├── src/              # React pages: setup, word-list approval, exam console, invigilator dashboard
+│   ├── e2e/              # Playwright end-to-end tests
+│   └── netlify.toml      # Netlify build, /api proxy and app-route fallback
+├── audit/                # Audit report, demo script, judge prep and deployment notes
+├── THREAT_MODEL.md       # What is protected, how, and the known limits
+├── verify_audit.py       # Standalone audit-chain verifier (needs only `cryptography`)
+└── .env.example          # Every setting, with defaults and how to generate keys
+```
