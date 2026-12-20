@@ -1,4 +1,4 @@
-import { BookmarkCheck, Bookmark, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
+import { BookmarkCheck, Bookmark, ChevronLeft, ChevronRight, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
@@ -273,7 +273,7 @@ export function ExamPage() {
   const sc = paper.settings.shortcuts
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-40 lg:pb-0">
       <div className="z-10 flex sm:sticky sm:top-0 flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg shadow-black/30">
         <div className="min-w-0 flex-1 basis-48">
           <h1 className="truncate text-lg font-bold">{paper.title}</h1>
@@ -306,7 +306,7 @@ export function ExamPage() {
 
       <div className="grid gap-4 lg:grid-cols-[14rem_1fr]">
         <nav aria-label="Questions" className="rounded-lg border border-line bg-surface p-3">
-          <ol className="space-y-2">
+          <ol className="grid grid-cols-2 gap-2 lg:grid-cols-1">
             {paper.questions.map((x) => {
               const ax = answers[x.id]
               return (
@@ -382,7 +382,40 @@ export function ExamPage() {
           </Section>
         </div>
       </div>
-      {blindfold && <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)} />}
+      {/* Phones and tablets have no keyboard shortcuts: keep the voice keys and navigation under the thumb. */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.3)] lg:hidden">
+        <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
+          onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
+      </div>
+      {blindfold && (
+        <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)}>
+          <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
+            onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
+        </Blindfold>
+      )}
+    </div>
+  )
+}
+
+function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
+  const nav = `${btnSecondary} min-w-0 flex-1 gap-1 px-2`
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-2">
+      <div className="flex gap-2">
+        <button type="button" className={nav} disabled={locked} onClick={() => onNav('previous')} aria-keyshortcuts="Control+Shift+ArrowLeft">
+          <ChevronLeft aria-hidden className="size-5 shrink-0" />Previous
+        </button>
+        <button type="button" className={nav} disabled={locked} onClick={() => onNav('read_question')} aria-keyshortcuts="Control+Shift+Q">
+          <Volume2 aria-hidden className="size-5" />Read
+        </button>
+        <button type="button" className={nav} disabled={locked} onClick={() => onNav('next')} aria-keyshortcuts="Control+Shift+ArrowRight">
+          Next<ChevronRight aria-hidden className="size-5 shrink-0" />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full px-2" />
+        <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full px-2" />
+      </div>
     </div>
   )
 }
@@ -431,15 +464,16 @@ function Receipt({ r }: { r: ActionResult }) {
   )
 }
 
-function HoldButton({ label, combo, variant, active, disabled, onDown, onUp }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void }) {
+function HoldButton({ label, combo, variant, active, disabled, onDown, onUp, className = '' }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void; className?: string }) {
   const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
   const look = variant === 'dictate' ? btnPrimary : `${btnSecondary} border-warn`
   return (
-    <button type="button" className={`${look} select-none px-5 py-3 text-lg ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo}
+    <button type="button" className={`${look} hold-touch px-5 py-3 text-lg ${className} ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo || undefined}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
-      <Mic aria-hidden className={`size-5 ${active ? 'animate-pulse' : ''}`} />{active ? 'Listening… release to finish' : label}
-      <kbd aria-hidden className="hidden rounded border sm:inline border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>
+      <Mic aria-hidden className={`size-5 shrink-0 ${active ? 'animate-pulse' : ''}`} />{active ? 'Listening… release to finish' : label}
+      {combo && <kbd aria-hidden className="hidden rounded border sm:inline border-current px-1.5 font-mono text-sm font-normal">{combo}</kbd>}
     </button>
   )
 }

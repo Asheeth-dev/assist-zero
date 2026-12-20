@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "dev:phone": "vite --mode phone",
+    "phone:preview": "node scripts/phone-preview.mjs"
   },
   "dependencies": {
     "katex": "^0.16.47",
@@ -29,6 +31,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^31.0.1",
     "oxlint": "^1.94.0",
