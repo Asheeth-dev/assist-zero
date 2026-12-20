@@ -34,6 +34,9 @@ html[data-font='large'] { font-size: 19px; }
 html[data-font='x-large'] { font-size: 22px; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); }
 
+/* Hold-to-talk on touch screens: no scroll/zoom gesture, no long-press menu or text selection to cancel the hold. */
+.hold-touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
