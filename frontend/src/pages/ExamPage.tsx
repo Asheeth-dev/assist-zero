@@ -185,6 +185,18 @@ export function ExamPage() {
     if (!sc) return
     const down = (e: KeyboardEvent) => {
       if (e.altKey && e.shiftKey && !e.ctrlKey && e.code === 'KeyB') { e.preventDefault(); setBlindfold((b) => !b); return }
+      // Ctrl+Shift+Q reads the question; Ctrl+Shift+Arrow moves between questions (Right/Down = next, Left/Up = previous).
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+        const action = e.code === 'KeyQ' ? 'read_question'
+          : e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 'next'
+          : e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? 'previous' : null
+        if (action) {
+          e.preventDefault()
+          const l = live.current
+          if (!e.repeat && l.mode === 'IDLE' && !l.busy && l.status === 'in_progress') void button('navigate_exam', { action, question_number: null })
+          return
+        }
+      }
       const m: Mode | null = matchesCombo(e, sc.dictate) ? 'DICTATE' : matchesCombo(e, sc.command) ? 'COMMAND' : null
       if (!m) return
       e.preventDefault()
@@ -197,7 +209,7 @@ export function ExamPage() {
     const blur = () => { if (live.current.mode !== 'IDLE') void finish() }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur) }
-  }, [paper, begin, finish])
+  }, [paper, begin, finish, button])
 
   useEffect(() => { announce(blindfold ? 'Blindfold mode on. Screen hidden; everything else continues. Press Alt Shift B to exit.' : 'Blindfold mode off.') }, [blindfold])
 
@@ -316,8 +328,8 @@ export function ExamPage() {
             <p className="text-lg leading-relaxed">{q.prompt}</p>
             {q.guidance && <p className="text-sm text-muted">{q.guidance}</p>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnSecondary} disabled={locked} onClick={() => void button('navigate_exam', { action: 'read_question', question_number: null })}>
-                <Volume2 aria-hidden className="size-4" />Read question
+              <button type="button" className={btnSecondary} disabled={locked} aria-keyshortcuts="Control+Shift+Q" onClick={() => void button('navigate_exam', { action: 'read_question', question_number: null })}>
+                <Volume2 aria-hidden className="size-4" />Read question (Ctrl+Shift+Q)
               </button>
               <button type="button" className={btnSecondary} disabled={locked} onClick={() => void button('read_back', { target: 'answer' })}>
                 <MessageSquareText aria-hidden className="size-4" />Read my answer
