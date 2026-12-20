@@ -78,6 +78,17 @@ def test_code_line_edits(client, started):
     assert say(client, started, "command", "Q3", "delete line 2")["answer"]["content"] == "def f(x):"
 
 
+def test_edits_of_the_candidates_own_words_are_not_refused(client, started):
+    """Regression: the guard read the words being edited, so 'replace prove with show' was refused and logged."""
+    say(client, started, "dictate", "Q1", "We prove it and the formula holds.")
+    r = say(client, started, "command", "Q1", "replace prove with show")
+    assert not r["policy_trigger"] and r["tool"] == "edit_answer" and r["answer"]["content"].startswith("We show it")
+    r = say(client, started, "command", "Q1", "delete the word formula")
+    assert not r["policy_trigger"] and "formula" not in r["answer"]["content"]
+    assert "POLICY_TRIGGER" not in [e["event_type"] for e in client.get(f"/api/sessions/{started}/audit").json()]
+    assert say(client, started, "command", "Q1", "what is the answer to question 2")["policy_trigger"]  # still refused
+
+
 def test_claude_route_is_used_but_never_trusted(client):
     """MOCKED Claude: valid calls execute; non-verbatim text is rejected and logged."""
     sid = make_started(client)
