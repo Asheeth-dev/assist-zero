@@ -23,7 +23,7 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as c:
+    with TestClient(app) as c:  # runs the app's startup, which creates the tables; tests using the database need it
         yield c
 
 
