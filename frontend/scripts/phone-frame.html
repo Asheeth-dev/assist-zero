@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Assist Zero — Phone preview</title>
+<style>
+  :root { --w: __WIDTH__px; --h: __HEIGHT__px; --bezel: 14px; --status: 32px; --gesture: 22px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0b1120 70%);
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  }
+  .stage { position: absolute; }
+  .phone {
+    position: relative;
+    width: calc(var(--w) + 2 * var(--bezel));
+    height: calc(var(--h) + var(--status) + var(--gesture) + 2 * var(--bezel));
+    padding: var(--bezel);
+    border-radius: 54px;
+    background: linear-gradient(145deg, #2a2f3a, #0d0f14);
+    box-shadow: 0 0 0 2px #3b4252, 0 0 0 6px #11141a, 0 40px 80px rgba(0, 0, 0, .6);
+  }
+  /* side buttons */
+  .phone::before, .phone::after { content: ''; position: absolute; right: -8px; width: 5px; border-radius: 0 3px 3px 0; background: #2a2f3a; }
+  .phone::before { top: 160px; height: 60px; }
+  .phone::after  { top: 250px; height: 110px; }
+  .screen { width: 100%; height: 100%; border-radius: 42px; overflow: hidden; background: #000; display: flex; flex-direction: column; }
+  .status {
+    position: relative; height: var(--status); flex: none; display: flex; align-items: center; justify-content: space-between;
+    z-index: 1; padding: 0 26px; color: #f1f5f9; background: #111a2e; font-size: 13px; font-weight: 600;
+  }
+  .camera { position: absolute; left: 50%; top: 8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #05070a; box-shadow: inset 0 0 0 3px #1b1f27; }
+  .icons { display: flex; gap: 6px; align-items: center; }
+  .icons svg { width: 15px; height: 15px; fill: #f1f5f9; }
+  iframe { width: var(--w); height: var(--h); border: 0; display: block; flex: none; background: #0b1120; }
+  .gesture { position: relative; z-index: 1; height: var(--gesture); flex: none; display: grid; place-items: center; background: #111a2e; }
+  .gesture span { width: 110px; height: 4px; border-radius: 2px; background: #cbd5e1; }
+  .label { position: fixed; bottom: 8px; left: 0; right: 0; text-align: center; color: #94a3b8; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="phone">
+      <div class="screen">
+        <div class="status">
+          <span id="clock">12:00</span>
+          <span class="camera" aria-hidden="true"></span>
+          <span class="icons" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 21 1 8a16 16 0 0 1 22 0z"/></svg>
+            <svg viewBox="0 0 24 24"><path d="M2 22h20V2z"/></svg>
+            <svg viewBox="0 0 24 24"><path d="M8 3h8v2h2v17H6V5h2z"/></svg>
+          </span>
+        </div>
+        <iframe id="app" src="/" title="Assist Zero on __DEVICE__" allow="microphone; autoplay"></iframe>
+        <div class="gesture" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="label">__DEVICE__ · __WIDTH__×__HEIGHT__ · touch</div>
+<script>
+  // Centre the phone on whole pixels. Never scale it inside the page: an iframe at a fractional position makes Chrome
+  // paint page text over the app's fixed bottom bar. phone-preview.mjs scales the whole window instead when needed.
+  const stage = document.getElementById('stage')
+  function place() {
+    stage.style.left = Math.max(0, Math.round((innerWidth - stage.offsetWidth) / 2)) + 'px'
+    stage.style.top = Math.max(0, Math.round((innerHeight - 28 - stage.offsetHeight) / 2)) + 'px'
+  }
+  addEventListener('resize', place); place()
+  // Android draws no permanent scrollbar; hide the desktop one inside the phone (same origin, so this is allowed).
+  document.getElementById('app').addEventListener('load', (e) => {
+    const doc = e.target.contentDocument
+    if (!doc) return
+    const s = doc.createElement('style')
+    s.textContent = 'html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }'
+    doc.head.appendChild(s)
+  })
+  const clock = document.getElementById('clock')
+  const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) }
+  tick(); setInterval(tick, 10000)
+</script>
+</body>
+</html>

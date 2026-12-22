@@ -71,7 +71,12 @@ flowchart TD
 
 ## Key features
 
-* **Hold-to-talk voice control.** Hold **Hold to dictate** (`Ctrl+Shift+D`) or **Hold for command** (`Ctrl+Shift+K`), speak, and release. The buttons work by touch on phones and tablets, and the keys can be changed in setup.
+* **Hold-to-talk voice control.** Hold **Hold to dictate** (`Ctrl+Shift+D`) or **Hold for command** (`Ctrl+Shift+K`), speak, and release. These two keys can be changed in setup.
+* **Keyboard shortcuts for moving around.** `Ctrl+Shift+Q` reads the question aloud. `Ctrl+Shift+Right` or `Down` moves to the next question, and `Ctrl+Shift+Left` or `Up` to the previous one.
+* **Made for phones.**
+  * A bottom touch bar on phones and tablets gives **Previous**, **Read** and **Next**, plus hold-to-talk **Dictate** and **Command**. The touch controls keep working in Blindfold mode.
+  * Hold buttons ignore long-press menus, text selection and scrolling, and the question list uses two columns on small screens.
+  * The app can be installed to an Android home screen.
 * **Verbatim dictation.** Spoken punctuation ("comma", "full stop", "new paragraph") becomes punctuation, and nothing else changes. Spoken maths becomes typeset notation ("T of n equals 2 T of n over 2 plus n" → T(n) = 2T(n/2) + n), and spoken code becomes Python. Neither is ever solved, completed or corrected.
 * **Zero-assist policy guard.** A deterministic guard refuses requests for answers, hints, formulas, explanations or code fixes before any AI sees them. Refusals are logged neutrally, not as an accusation. Edits of the student's own words, such as "replace prove with show", are never refused. Claude only routes commands to one of six tools, and every word it passes on must be copied exactly from what the student said. Without `ANTHROPIC_API_KEY`, offline rules route commands instead.
 * **Pre-exam word list.** The invigilator approves the technical terms the speech engine should expect, such as "Dijkstra", and freezes the list with the passcode. That approval becomes entry #1 of the audit trail.
@@ -99,6 +104,15 @@ flowchart TD
 ---
 
 ## What's new
+
+**Android phones** ([kanikarawat27/assist-zero#4](https://github.com/kanikarawat27/assist-zero/pull/4))
+* A bottom touch bar on phones and tablets: Previous, Read, Next, and hold-to-talk Dictate and Command.
+* Touch controls in Blindfold mode, since phones have no keyboard shortcuts.
+* Hold buttons no longer get cancelled by long-press menus, text selection or scrolling.
+* A two-column question list on small screens.
+* The app can be installed to an Android home screen: web app manifest, icon and theme colour.
+* New keyboard shortcuts: `Ctrl+Shift+Q` reads the question, and `Ctrl+Shift+Arrow` moves between questions.
+* `npm run dev:phone` and `npm run phone:preview` for testing on a real or emulated phone (see [Run it locally](#run-it-locally)).
 
 **Latest fixes** ([`fd7ae8e`](https://github.com/bhavik-J/assist-zero/commit/fd7ae8e))
 * Compensatory time now rounds half up on the server, matching the setup screen. A 50-minute paper at 15 min/hour gets 63 minutes, not 62.
@@ -129,7 +143,7 @@ flowchart TD
 1. Open **https://assist-zero.netlify.app** and click **Start demo exam**. This uses the simulated profile *Ananya Rao* and the sample GATE Computer Science paper.
 2. Enter the [invigilator passcode](#invigilator-passcode) and click **Approve & freeze** to lock the word list.
 3. Click **Go to exam console**, then **Start exam**.
-4. Hold **Hold to dictate** and speak an answer.
+4. Hold **Hold to dictate** and speak an answer. On a phone, use the touch bar at the bottom of the screen.
 5. Hold **Hold for command** and try "go to question 2", "read my answer" or "replace *a word* with *another word*".
 6. To see a refusal, ask "what is the answer to question 2".
 7. In another browser, open **/invigilator** and sign in to watch the live feed. Click **Verify chain integrity**.
@@ -170,6 +184,11 @@ cd frontend
 npm install
 npm run dev
 ```
+
+**On a phone:**
+* Run `npm run dev:phone` and open `https://<your computer's IP>:5174` on an Android phone on the same Wi-Fi.
+* It is served over HTTPS because Chrome only allows the microphone on secure pages, and the sign-in cookies are Secure. Accept the warning for the self-signed development certificate.
+* To see the app in an emulated Android phone window on your laptop instead, keep `dev:phone` running and run `npm run phone:preview`.
 
 With no configuration, the backend uses SQLite (`backend/assist_zero.db`), generates development keys in `backend/.keys/`, and prints a development invigilator passcode. Copy [`.env.example`](.env.example) to `.env` in the repo root to change anything.
 
@@ -264,6 +283,8 @@ assist-zero/
 ├── frontend/
 │   ├── src/              # React pages: setup, word-list approval, exam console, invigilator dashboard
 │   ├── e2e/              # Playwright end-to-end tests
+│   ├── public/           # Web app manifest and icon (installable on Android)
+│   ├── scripts/          # Phone preview window (npm run phone:preview)
 │   └── netlify.toml      # Netlify build, /api proxy and app-route fallback
 ├── audit/                # Audit report, demo script, judge prep and deployment notes
 ├── THREAT_MODEL.md       # What is protected, how, and the known limits
