@@ -9,7 +9,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 - Chrome or Edge, **not** Safari or incognito. Microphone allowed for `localhost:5173`. Venue Wi-Fi tested (browser speech needs internet).
 - Tab 1: `http://localhost:5173/`. Tab 2: `http://localhost:5173/invigilator`, already signed in.
 - On the landing page set **Font size: Standard** (so the action receipt sits above the fold on a projector).
-- Rehearse the exact phrases below. Do **not** improvise COMMAND sentences containing *define / solution / compute / explain*: they are refused by design.
+- Rehearse the exact phrases below. Do **not** improvise COMMAND sentences containing *define / solution / compute / explain*: they are refused by design (edits are the exception: "replace prove with show" works, because it only rewrites the candidate's own words).
 
 ## The walkthrough
 

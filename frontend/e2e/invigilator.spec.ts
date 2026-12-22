@@ -49,3 +49,16 @@ test('dashboard: auth, role isolation, live policy event, scratchpad redaction, 
   expect(await dl.failure()).toBeNull()
   expect(PASSCODE).toBeTruthy()
 })
+
+test('invigilator submits for a candidate whose browser is gone after time-over', async ({ page, browser }) => {
+  const sid = await startExam(page, 'Asha Iyer')
+  await page.close() // the candidate's laptop died: no browser holds this exam's student cookie any more
+  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)-d.timedelta(seconds=5)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
+  const inv = await (await browser.newContext()).newPage()
+  await invigilatorLogin(inv)
+  await inv.goto(`/invigilator/${sid}`)
+  inv.once('dialog', (d) => void d.accept())
+  await inv.getByRole('button', { name: "Submit on the candidate's behalf" }).click()
+  await expect(inv.getByRole('button', { name: 'Download answer script (PDF)' })).toBeVisible()
+  await expect(inv.getByRole('button', { name: "Submit on the candidate's behalf" })).toHaveCount(0)
+})

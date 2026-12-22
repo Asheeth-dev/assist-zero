@@ -125,6 +125,8 @@ function SessionView({ sid }: { sid: string }) {
   const [verify, setVerify] = useState<Integrity | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [verifyError, setVerifyError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const lastSeq = useRef(0)
 
   const load = useCallback(() => api<SessionDetail>(`/invigilator/sessions/${sid}?after_seq=${lastSeq.current}`), [sid])
@@ -148,6 +150,14 @@ function SessionView({ sid }: { sid: string }) {
       setVerify(v)
       announce(v.valid ? `Chain verified: ${v.entries_checked} entries valid.` : `Chain invalid: ${v.errors.length} problems found.`)
     } catch (e) { setVerifyError((e as Error).message) } finally { setVerifying(false) }
+  }
+
+  // Only the candidate's own browser holds their cookie, so if it is gone after time-over, this is the only way to finalise.
+  async function submitForCandidate() {
+    if (!window.confirm(`Submit ${detail!.candidate_name}'s exam now? Their saved answers are locked and the audit record is signed.`)) return
+    setSubmitting(true); setSubmitError(null)
+    try { await api(`/invigilator/sessions/${sid}/submit`, { method: 'POST' }); announce('Exam submitted on the candidate\'s behalf.'); await refresh() }
+    catch (e) { setSubmitError((e as Error).message) } finally { setSubmitting(false) }
   }
 
   if (authed === false) return <Login expired={detail !== null} onDone={() => { setAuthed(null); void refresh() }} />
@@ -194,6 +204,15 @@ function SessionView({ sid }: { sid: string }) {
           {verify?.public_key && <Hash label="Ed25519 public key" value={verify.public_key} />}
         </dl>
       </Section>
+
+      {detail.status === 'in_progress' && detail.remaining_seconds === 0 && (
+        <Section id="time-over" title="Time is over" description="The candidate's browser has not submitted the exam. Their saved answers can be submitted from here.">
+          {submitError && <ErrorBanner message={submitError} />}
+          <button type="button" className={btnPrimary} onClick={() => void submitForCandidate()} disabled={submitting}>
+            {submitting ? 'Submitting…' : "Submit on the candidate's behalf"}
+          </button>
+        </Section>
+      )}
 
       {detail.status === 'submitted' && (
         <Section id="docs" title="Documents">
