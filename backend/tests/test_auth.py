@@ -141,7 +141,7 @@ def test_dashboard_polls_check_only_new_entries_and_verify_rechecks_all(client, 
     assert poll()["badge"] == "CHAIN_INVALID"  # and the polls stop trusting the earlier result
 
 
-def test_invigilator_can_submit_an_exam_whose_time_is_over():
+def test_invigilator_can_submit_an_exam_whose_time_is_over(client):  # client starts the app, which creates the tables
     """Only the candidate's browser holds their cookie; if it dies, the invigilator must still be able to finalise."""
     student, inv = fresh(), invigilator()
     sid = make_started(student)
@@ -156,5 +156,6 @@ def test_invigilator_can_submit_an_exam_whose_time_is_over():
     assert inv.post(f"/api/invigilator/sessions/{sid}/verify").json()["finalised"]
     last = inv.get(f"/api/invigilator/sessions/{sid}").json()["events"][-1]
     assert last["event_type"] == "SUBMITTED" and last["payload"]["submitted_by"] == "invigilator"
-    pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/answer-script.pdf")
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    for kind in ("answer-script", "audit-certificate"):
+        pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/{kind}.pdf")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF"), kind

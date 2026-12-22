@@ -1,5 +1,6 @@
-"""Invigilator dashboard API. Read-only over exam data; requires the invigilator cookie on every route
-except login. Private scratchpad contents (and the commands that dictated them) are always redacted."""
+"""Invigilator dashboard API. Read-only over exam data, except submitting an exam whose time is over; requires the
+invigilator cookie on every route except login. Private scratchpad contents (and the commands that dictated them) are
+always redacted."""
 
 from datetime import UTC, datetime
 
