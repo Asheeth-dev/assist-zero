@@ -126,23 +126,21 @@ def freeze(c: TestClient, passcode: str) -> int:
                   json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": passcode}).status_code
 
 
-def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard():
+def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard(client):
     """Regression: one passcode did both, and the candidate's browser can read whatever is typed into it."""
-    c = fresh()
-    assert freeze(c, "approve") == 200
-    assert c.post("/api/invigilator/login", json={"passcode": "approve"}).status_code == 401
-    assert freeze(c, "letmein") == 403  # and the dashboard passcode is never needed on that screen
+    assert freeze(client, "approve") == 200
+    assert client.post("/api/invigilator/login", json={"passcode": "approve"}).status_code == 401
+    assert freeze(client, "letmein") == 403  # and the dashboard passcode is never needed on that screen
     login_lockout.fails.clear()
     approval_lockout.fails.clear()
 
 
-def test_a_right_approval_does_not_clear_wrong_dashboard_guesses():
+def test_a_right_approval_does_not_clear_wrong_dashboard_guesses(client):
     """A candidate who has seen the approval passcode could otherwise use it to guess the dashboard one for ever."""
     login_lockout.fails.clear()
-    c = fresh()
-    guess = lambda: c.post("/api/invigilator/login", json={"passcode": "nope"}).status_code  # noqa: E731
+    guess = lambda: client.post("/api/invigilator/login", json={"passcode": "nope"}).status_code  # noqa: E731
     assert [guess() for _ in range(4)] == [401] * 4
-    assert freeze(c, "approve") == 200
+    assert freeze(client, "approve") == 200
     assert [guess(), guess()] == [401, 429]
     login_lockout.fails.clear()
 
