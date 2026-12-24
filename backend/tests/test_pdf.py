@@ -79,3 +79,56 @@ def test_simultaneous_downloads_serve_one_stored_copy(client, monkeypatch):
     monkeypatch.setattr(pdf, "render", racing_render)
     r = client.get(f"/api/sessions/{sid}/documents/answer-script.pdf")
     assert r.status_code == 200 and r.content == b"%PDF-first"
+
+
+def test_pdfs_render_one_at_a_time(client, monkeypatch):
+    """Regression: every download started its own Chromium; three at once needed 700 MB and could kill the server."""
+    import threading
+    import time
+
+    from app import pdf
+
+    sids = [make_started(client) for _ in range(4)]
+    for sid in sids:
+        client.post(f"/api/sessions/{sid}/submit")
+    running, most = [], []
+
+    def slow_render(body, title):
+        running.append(1)
+        most.append(len(running))
+        time.sleep(0.1)
+        running.pop()
+        return b"%PDF-x"
+
+    monkeypatch.setattr(pdf, "render", slow_render)
+    codes = []
+    jobs = [threading.Thread(target=lambda s=s: codes.append(client.get(f"/api/sessions/{s}/documents/answer-script.pdf").status_code)) for s in sids]
+    [j.start() for j in jobs]
+    [j.join() for j in jobs]
+    assert codes == [200] * 4 and max(most) == 1
+
+
+def test_queued_pdfs_leave_the_server_free_for_running_exams(client, monkeypatch):
+    """Everyone downloads when an exam ends, while candidates with extra time still write. Each waiting download holds one
+    of the server's 40 threads, and could hold one of its 15 database connections."""
+    import threading
+    import time
+
+    from app import pdf
+    from app.db import engine
+
+    sid = make_started(client)
+    client.post(f"/api/sessions/{sid}/submit")
+    monkeypatch.setattr(pdf, "render", lambda body, title: b"%PDF-x")
+    url, out = f"/api/sessions/{sid}/documents/answer-script.pdf", []
+    jobs = [threading.Thread(target=lambda: out.append(client.get(url))) for _ in range(10)]
+    with pdf._one_render:  # another PDF is being made
+        [j.start() for j in jobs]
+        give_up = time.monotonic() + 10
+        while len(out) < 2 and time.monotonic() < give_up:
+            time.sleep(0.02)
+        refused = list(out)
+        assert engine.pool.checkedout() == 0
+    [j.join() for j in jobs]
+    assert [r.status_code for r in refused] == [429] * 2 and "try again" in refused[0].json()["detail"]
+    assert sorted(r.status_code for r in out) == [200] * 8 + [429] * 2

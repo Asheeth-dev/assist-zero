@@ -11,7 +11,8 @@ os.environ["WISPR_MCP_OAUTH_TOKEN"] = ""
 from app.config import settings  # noqa: E402
 from app.security import hash_passcode  # noqa: E402
 
-settings.invigilator_passcode_hash = hash_passcode("letmein")
+settings.invigilator_passcode_hash = hash_passcode("letmein")  # dashboard
+settings.approval_passcode_hash = hash_passcode("approve")  # typed on the candidate's screen
 settings.cookie_secure = False  # TestClient talks plain http://testserver
 if os.path.exists("/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"):  # preinstalled Chromium in this sandbox
     settings.pdf_chromium_path = "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"
@@ -38,7 +39,7 @@ def make_started(client, language="en"):
     sid = client.post("/api/sessions", json={"candidate_name": "Flow", "exam_id": "GATE-CS-SAMPLE-2026",
                                              "language": language}).json()["id"]
     r = client.post(f"/api/sessions/{sid}/dictionary/freeze",
-                    json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "letmein"})
+                    json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "approve"})
     assert r.status_code == 200, r.text
     r = client.post(f"/api/sessions/{sid}/start")
     assert r.status_code == 200, r.text

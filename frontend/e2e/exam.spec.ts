@@ -1,7 +1,7 @@
 // Speech transcripts are MOCKED (backend/tests/mock_wispr.py); audio capture, routing, grammars, ledger are real.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { DB_FILE } from '../playwright.config'
 import { feedback, hold, startExam } from './helpers'
 
@@ -147,4 +147,91 @@ test('typing straight through to time-over keeps the words, with saves along the
   expect(saves.every((code) => code === 200)).toBe(true)  // the final save is not refused as "time is over"
   expect(saved.length).toBeGreaterThan(typed.length - 20)  // only keystrokes after the timer hit zero may be missing
   expect(typed.startsWith(saved.trim())).toBe(true)
+})
+
+test('the approver sees the exam time the candidate entered, before approving it', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Candidate name').fill('Extra Time')
+  await page.getByLabel('Exam duration (minutes)').fill('360')
+  await page.getByLabel(/Compensatory time/).fill('60')
+  await page.getByRole('button', { name: /continue to dictionary/i }).click()
+  await expect(page.locator('form', { has: page.getByLabel('Approval passcode') })).toContainText('720 minutes (360 + 360 compensatory)')
+})
+
+// The screen and the server must agree on the answer, whatever the student types around a voice action.
+const onServer = async (page: Page, sid: string): Promise<string> => (await (await page.request.get(`/api/sessions/${sid}/state`)).json()).answers[0].content
+const PAST_AUTOSAVE = 1500
+
+test('typing while a spoken answer is on its way cannot undo it', async ({ page }) => {
+  const sid = await startExam(page)
+  const box = page.locator('#ans-Q1')
+  await page.route('**/dictate', async (r) => { const reply = await r.fetch(); await page.waitForTimeout(800); await r.fulfill({ response: reply }) })
+  await box.pressSequentially('First.')
+  await page.waitForTimeout(PAST_AUTOSAVE)
+  await hold(page, 'D', 'spoken sentence full stop')
+  await expect(page.getByText('Writing your words into the answer…')).toBeVisible()
+  await box.pressSequentially(' More.')
+  await expect(box).toHaveValue('First. spoken sentence.')
+  await page.waitForTimeout(PAST_AUTOSAVE)
+  expect(await onServer(page, sid)).toBe(await box.inputValue())
+})
+
+test('a spoken answer waits for typing that is still being saved', async ({ page }) => {
+  const sid = await startExam(page)
+  const box = page.locator('#ans-Q1')
+  await page.route('**/answers/Q1', async (r) => { await page.waitForTimeout(2500); await r.continue() })  // a slow network
+  await box.pressSequentially('Typed.')
+  await page.waitForTimeout(900)  // the autosave has just left
+  await hold(page, 'D', 'then spoken full stop')
+  await expect(feedback(page)).toContainText('Added.')
+  await page.waitForTimeout(2500)
+  await expect(box).toHaveValue('Typed. then spoken.')
+  expect(await onServer(page, sid)).toBe('Typed. then spoken.')
+})
+
+test('a spoken answer is not sent while the typing before it cannot be saved', async ({ page }) => {
+  const sid = await startExam(page)
+  const box = page.locator('#ans-Q1')
+  let down = true, sent = 0
+  await page.route('**/answers/Q1', (r) => (down ? r.abort() : r.continue()))
+  page.on('request', (r) => { if (r.url().endsWith('/dictate')) sent++ })
+  await box.pressSequentially('Typed words.')
+  await hold(page, 'D', 'spoken words full stop')
+  await expect(page.getByRole('alert')).toContainText('Cannot reach the Assist Zero server')
+  expect(sent).toBe(0)
+  await expect(box).toHaveValue('Typed words.')
+  down = false
+  await expect(page.getByText('All changes saved.')).toBeVisible({ timeout: 8000 })  // it retries by itself
+  await hold(page, 'D', 'spoken words full stop')
+  await expect(box).toHaveValue('Typed words. spoken words.')
+  expect(await onServer(page, sid)).toBe('Typed words. spoken words.')
+})
+
+test('typing while the question is read out stays on the screen and is saved', async ({ page }) => {
+  const sid = await startExam(page)
+  const box = page.locator('#ans-Q1')
+  await page.route('**/action', async (r) => { const reply = await r.fetch(); await page.waitForTimeout(600); await r.fulfill({ response: reply }) })
+  await box.pressSequentially('One.')
+  await page.waitForTimeout(PAST_AUTOSAVE)
+  await page.keyboard.press('Control+Shift+KeyQ')
+  await page.waitForTimeout(200)
+  await box.pressSequentially(' Two.')
+  await expect(feedback(page)).toContainText('Question 1.')
+  await page.waitForTimeout(PAST_AUTOSAVE)
+  await expect(box).toHaveValue('One. Two.')
+  expect(await onServer(page, sid)).toBe('One. Two.')
+})
+
+test('the student cannot submit over unsaved typing, but time-over always submits', async ({ page }) => {
+  const sid = await startExam(page)
+  const done = page.getByRole('heading', { name: 'Exam submitted' })
+  await page.route('**/answers/Q1', (r) => r.abort())
+  await page.locator('#ans-Q1').pressSequentially('Last words.')
+  await page.getByRole('button', { name: 'Submit exam' }).click()
+  await page.getByRole('button', { name: 'Yes, submit' }).click()
+  await expect(page.getByRole('alert')).toContainText('Cannot reach the Assist Zero server')
+  await expect(done).toBeHidden()
+  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=4)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
+  await page.reload()
+  await expect(done).toBeVisible({ timeout: 12_000 })
 })

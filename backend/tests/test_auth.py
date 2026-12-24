@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app import executor
-from app.auth import login_lockout
+from app.auth import approval_lockout, login_lockout
 from app.config import settings
 from app.db import SessionLocal, engine
 from app.main import app
@@ -103,7 +103,7 @@ def test_token_minting_is_rate_limited(client, started, monkeypatch):
 def test_lockout_counts_each_client_behind_a_trusted_proxy(monkeypatch):
     """Behind a proxy every request arrives from the proxy's address, so one candidate's typos locked everyone out."""
     monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
-    login_lockout.fails.clear()
+    approval_lockout.fails.clear()
     a = fresh()
     sid = a.post("/api/sessions", json={"candidate_name": "Typo", "exam_id": EXAM}).json()["id"]
     bad = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
@@ -111,10 +111,37 @@ def test_lockout_counts_each_client_behind_a_trusted_proxy(monkeypatch):
              for _ in range(6)]
     assert codes == [403] * 5 + [429]
     b = fresh()  # another laptop behind the same proxy, with the right passcode
-    assert b.post("/api/invigilator/login", json={"passcode": "letmein"}, headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 200
+    bsid = b.post("/api/sessions", json={"candidate_name": "Next", "exam_id": EXAM}).json()["id"]
+    assert b.post(f"/api/sessions/{bsid}/dictionary/freeze", json=bad | {"invigilator_passcode": "approve"},
+                  headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 200
     # Only the proxy's own hop counts: a client cannot dodge its lockout by sending its own X-Forwarded-For.
     assert a.post(f"/api/sessions/{sid}/dictionary/freeze", json=bad,
                   headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.7"}).status_code == 429
+    approval_lockout.fails.clear()
+
+
+def freeze(c: TestClient, passcode: str) -> int:
+    sid = c.post("/api/sessions", json={"candidate_name": "X", "exam_id": EXAM}).json()["id"]
+    return c.post(f"/api/sessions/{sid}/dictionary/freeze",
+                  json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": passcode}).status_code
+
+
+def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard(client):
+    """Regression: one passcode did both, and the candidate's browser can read whatever is typed into it."""
+    assert freeze(client, "approve") == 200
+    assert client.post("/api/invigilator/login", json={"passcode": "approve"}).status_code == 401
+    assert freeze(client, "letmein") == 403  # and the dashboard passcode is never needed on that screen
+    login_lockout.fails.clear()
+    approval_lockout.fails.clear()
+
+
+def test_a_right_approval_does_not_clear_wrong_dashboard_guesses(client):
+    """A candidate who has seen the approval passcode could otherwise use it to guess the dashboard one for ever."""
+    login_lockout.fails.clear()
+    guess = lambda: client.post("/api/invigilator/login", json={"passcode": "nope"}).status_code  # noqa: E731
+    assert [guess() for _ in range(4)] == [401] * 4
+    assert freeze(client, "approve") == 200
+    assert [guess(), guess()] == [401, 429]
     login_lockout.fails.clear()
 
 

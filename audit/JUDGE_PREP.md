@@ -50,10 +50,10 @@ The previous AI-generated version of this file is in git history: `git show 8913
 
 ## 5. Authentication & roles
 
-- **Simple:** "The browser that starts an exam gets a key that opens only that exam. The invigilator has a passcode for a separate, read-only dashboard. Neither key opens the other's doors."
+- **Simple:** "The browser that starts an exam gets a key that opens only that exam. The invigilator has a passcode for a separate, read-only dashboard. Neither key opens the other's doors. What the invigilator types on the candidate's screen is a third one that only approves the exam."
 - **Technical:** "Student: a 256-bit random token in an HttpOnly, SameSite=Strict, Secure cookie scoped to `/api`, issued on session creation. Only its SHA-256 is stored, and it's checked against the URL's session id. Invigilator: scrypt-hashed passcode, 5 failures per 15 minutes lockout, 30-minute idle and 8-hour absolute expiry, server-side revocation on logout. Roles are isolated in both directions (tested)."
 - **One-liner:** "Per-exam HttpOnly cookies for students, a scrypt passcode with lockout and expiry for invigilators, and strict role isolation."
-- *Honest limits if probed:* "A candidate can't switch browsers mid-exam yet (there's no re-issue flow). Lockouts are in memory per process. The dictionary-freeze lockout is per session, which we'd tighten to per client."
+- *Honest limits if probed:* "A candidate can't switch browsers mid-exam yet (there's no re-issue flow). Lockouts are in memory per process. The approval passcode is shared by a sitting, so a candidate who read it could approve a later exam; one-time codes would close that."
 
 ## 6. Voice / speech pipeline
 

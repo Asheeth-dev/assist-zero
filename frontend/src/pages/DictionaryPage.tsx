@@ -110,7 +110,7 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
         {!mcp ? <Loading label="Checking Wispr Flow MCP connection…" /> : mcp.state === 'CONNECTED' ? (
           <>
             <p><Badge tone="ok">CONNECTED</Badge> <span className="ml-2 text-sm">{mcp.detail}</span></p>
-            <p className="text-sm text-muted">Reads the invigilator's Wispr Flow scratchpad notes matching the search and extracts single terms only, so it needs the invigilator passcode (entered under Invigilator approval). Every imported term still needs approval below.</p>
+            <p className="text-sm text-muted">Reads the invigilator's Wispr Flow scratchpad notes matching the search and extracts single terms only, so it needs the approval passcode (entered under Invigilator approval). Every imported term still needs approval below.</p>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Search scratchpad notes for" htmlFor="mcp-q">
                 <input id="mcp-q" className={inputCls} maxLength={80} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -153,11 +153,12 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
         )}
       </Section>
 
-      <Section id="freeze" title="Invigilator approval" description="Freezing is permanent for this session. The final list is hashed and becomes Audit Entry #1 of the signed chain.">
+      <Section id="freeze" title="Invigilator approval" description="Freezing is permanent for this session. The final list and the exam time become Audit Entry #1 of the signed chain.">
         <form onSubmit={freeze} className="space-y-3">
-          <Field label="Invigilator passcode" htmlFor="passcode">
-            <input id="passcode" type="password" className={`${inputCls} max-w-xs`} autoComplete="current-password" required maxLength={128}
-              value={passcode} onChange={(e) => setPasscode(e.target.value)} />
+          <p>Check the exam time entered during setup: <strong>{session.total_minutes} minutes</strong> ({session.duration_minutes} + {session.total_minutes - session.duration_minutes} compensatory).</p>
+          <Field label="Approval passcode" htmlFor="passcode" hint="Not the dashboard passcode: the candidate can read what is typed on this screen.">
+            <input id="passcode" type="password" className={`${inputCls} max-w-xs`} autoComplete="one-time-code" required maxLength={128}
+              value={passcode} onChange={(e) => setPasscode(e.target.value)} aria-describedby="passcode-hint" />
           </Field>
           {freezeError && <ErrorBanner message={freezeError} />}
           <button type="submit" className={btnPrimary} disabled={freezing || terms.length === 0 || !passcode}>

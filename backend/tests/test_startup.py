@@ -37,3 +37,12 @@ def test_server_refuses_to_start_without_fixed_keys(monkeypatch):
     with pytest.raises(RuntimeError, match="AUDIT_ENCRYPTION_KEY"):
         with TestClient(main.app):
             pass
+
+
+def test_server_refuses_one_passcode_for_both_jobs(monkeypatch):
+    """The same hash in both settings would let the passcode typed on a candidate's screen open the dashboard again."""
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(settings, "approval_passcode_hash", settings.invigilator_passcode_hash)
+    with pytest.raises(RuntimeError, match="APPROVAL_PASSCODE_HASH"):
+        with TestClient(main.app):
+            pass

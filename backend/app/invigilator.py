@@ -13,7 +13,7 @@ from .auth import INV_COOKIE, client_key, issue, login_lockout, require_invigila
 from .config import settings
 from .db import get_db
 from .models import Answer, AuditEntry, ExamSession
-from .security import check_passcode, invigilator_hash
+from .security import check_passcode, passcode_hash
 
 api = APIRouter(prefix="/api/invigilator")
 INV = Depends(require_invigilator)
@@ -30,7 +30,7 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     key = client_key(request)
     if wait := login_lockout.locked_for(key):
         raise HTTPException(429, f"Too many incorrect passcodes. Try again in {wait // 60 + 1} minutes.")
-    if not check_passcode(body.passcode, invigilator_hash()):
+    if not check_passcode(body.passcode, passcode_hash("invigilator")):
         login_lockout.fail(key)
         raise HTTPException(401, "Incorrect invigilator passcode.")
     login_lockout.reset(key)
