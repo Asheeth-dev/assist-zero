@@ -16,7 +16,7 @@ function readable(detail: Detail, status: number): string {
   return status >= 500 ? 'The server had a problem. Your data is safe — please retry.' : `Request failed (${status}).`
 }
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function api<T>(path: string, init?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
@@ -24,6 +24,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
       headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
       body: init?.body ? JSON.stringify(init.body) : undefined,
       credentials: 'same-origin',
+      signal: init?.timeoutMs ? AbortSignal.timeout(init.timeoutMs) : undefined,
     })
   } catch {
     throw new ApiError('Cannot reach the Assist Zero server. Check that the backend is running, then retry.', 0)

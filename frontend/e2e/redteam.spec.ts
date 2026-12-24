@@ -48,7 +48,7 @@ test('no secrets in any API or dev-served script response (production bundle is 
   await expect(page.locator('#ans-Q1')).toHaveValue('secret scan dictation')
   const keyDir = join(E2E_DIR, 'keys')
   const keyB64 = readdirSync(keyDir).map((f) => readFileSync(join(keyDir, f)).toString('base64'))
-  const patterns = ['mock-org-key', 'sk-ant-', 'BEGIN PRIVATE KEY', 'INVIGILATOR_PASSCODE_HASH', 'scrypt$', ...keyB64]
+  const patterns = ['mock-org-key', 'sk-ant-', 'BEGIN PRIVATE KEY', 'INVIGILATOR_PASSCODE_HASH', 'APPROVAL_PASSCODE_HASH', 'scrypt$', ...keyB64]
   const all = bodies.join('\n')
   expect(bodies.length).toBeGreaterThan(10)
   for (const p of patterns) expect(all.includes(p), `leaked: ${p.slice(0, 12)}…`).toBe(false)

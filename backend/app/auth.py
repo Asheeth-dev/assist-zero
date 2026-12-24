@@ -21,6 +21,7 @@ from .security import Lockout
 
 INV_COOKIE = "az_inv"
 login_lockout = Lockout(max_failures=5, window_s=900)
+approval_lockout = Lockout(max_failures=5, window_s=900)  # not shared: a right approval must not clear wrong dashboard guesses
 log = logging.getLogger("assist_zero.auth")
 
 

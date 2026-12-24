@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 
 from . import ledger, wispr_mcp
 from .config import DATA_DIR, settings
-from .auth import client_key, issue, login_lockout, require_student
+from .auth import approval_lockout, client_key, issue, require_student
 from .db import backend_name, get_db
 from .dictionary import normalise, term_error
 from .models import ExamSession
 from .schemas import (AccessibilitySettings, AuditEntryOut, FreezeRequest, MCPImportRequest, SessionCreate,
                       SessionOut)
-from .security import check_passcode, invigilator_hash
+from .security import check_passcode, passcode_hash
 
 router = APIRouter(prefix="/api")
 STUDENT = Depends(require_student)
@@ -104,16 +104,16 @@ def wispr_mcp_status():
     return {"state": "CONNECTED", "detail": f"Connected to {info.get('serverInfo', {}).get('name', 'Wispr Flow MCP')} (read-only, pre-exam)."}
 
 
-def require_passcode(request: Request, passcode: str) -> None:
-    """Invigilator approval typed on the candidate's screen. Same secret as the dashboard login, so one per-client
-    failure counter: new exam sessions must not reset it."""
+def require_approval(request: Request, passcode: str) -> None:
+    """Invigilator approval typed on the candidate's screen, so it has its own passcode: the candidate's browser can read
+    it, and it must not open the dashboard. Failures count per client, so a new exam session gives no fresh guesses."""
     key = client_key(request)
-    if wait := login_lockout.locked_for(key):
+    if wait := approval_lockout.locked_for(key):
         raise HTTPException(429, f"Too many incorrect passcodes. Try again in {wait // 60 + 1} minutes.")
-    if not check_passcode(passcode, invigilator_hash()):
-        login_lockout.fail(key)
-        raise HTTPException(403, "Invigilator passcode is incorrect.")
-    login_lockout.reset(key)
+    if not check_passcode(passcode, passcode_hash("approval")):
+        approval_lockout.fail(key)
+        raise HTTPException(403, "Approval passcode is incorrect. It is a different one from the dashboard passcode.")
+    approval_lockout.reset(key)
 
 
 @router.post("/sessions/{sid}/dictionary/mcp-import", dependencies=[STUDENT])
@@ -124,7 +124,7 @@ def mcp_import(sid: str, body: MCPImportRequest, request: Request, db: Session =
     c = wispr_mcp.client()
     if c is None:
         raise HTTPException(409, "Wispr Flow MCP OAuth is not connected. Use the pre-loaded syllabus list.")
-    require_passcode(request, body.invigilator_passcode)  # the search reads the invigilator's own Wispr notes
+    require_approval(request, body.invigilator_passcode)  # the search reads the invigilator's own Wispr notes
     try:
         terms = c.glossary_terms(body.query)
     except wispr_mcp.MCPError as e:
@@ -137,7 +137,7 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     s = session_or_404(db, sid)
     if s.status != "setup":
         raise HTTPException(409, "The dictionary is already frozen for this session.")
-    require_passcode(request, body.invigilator_passcode)
+    require_approval(request, body.invigilator_passcode)
 
     terms, seen, rejected = [], set(), []
     for t in body.terms:
@@ -155,6 +155,9 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     ledger.append(db, sid, "DICTIONARY_FROZEN", {
         "exam_id": s.exam_id, "dictionary_hash": digest, "term_count": len(terms),
         "sources": dict(Counter(t["source"] for t in terms)), "terms": terms, "approved_by": "invigilator",
+        # Entered on the candidate's own screen, so the approval covers it too.
+        "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,
+        "total_minutes": s.total_minutes,
     })
     db.commit()
     return s

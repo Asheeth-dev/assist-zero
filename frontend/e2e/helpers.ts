@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
-import { PASSCODE, SCRIPT_FILE } from '../playwright.config'
+import { APPROVAL, PASSCODE, SCRIPT_FILE } from '../playwright.config'
 
 export { PASSCODE }
 
@@ -11,7 +11,7 @@ export async function setupFrozen(page: Page, name = 'Ananya Rao'): Promise<stri
   await page.getByRole('button', { name: /continue to dictionary/i }).click()
   await page.waitForURL(/\/setup\/.+\/dictionary/)
   const sid = page.url().split('/').at(-2)!
-  await page.getByLabel('Invigilator passcode').fill(PASSCODE)
+  await page.getByLabel('Approval passcode').fill(APPROVAL)
   await page.getByRole('button', { name: /approve & freeze/i }).click()
   await expect(page.getByRole('heading', { name: 'Dictionary frozen' })).toBeVisible()
   return sid
@@ -22,6 +22,7 @@ export async function startExam(page: Page, name?: string): Promise<string> {
   await page.getByRole('link', { name: 'Go to exam console' }).click()
   await page.getByRole('button', { name: 'Start exam' }).click()
   await expect(page.getByText('Question 1 · Essay')).toBeVisible()
+  await expect(page.getByText('CONNECTING', { exact: true })).toBeHidden()  // voice ignores the keys until then
   return sid
 }
 

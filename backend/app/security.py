@@ -34,12 +34,13 @@ def check_passcode(passcode: str, stored: str) -> bool:
 
 
 @cache
-def invigilator_hash() -> str:
-    if settings.invigilator_passcode_hash:
-        return settings.invigilator_passcode_hash
+def passcode_hash(kind: str) -> str:
+    """kind: "invigilator" opens the dashboard; "approval" is typed on the candidate's screen and opens nothing else."""
+    if stored := getattr(settings, f"{kind}_passcode_hash"):
+        return stored
     dev = secrets.token_hex(4)
-    log.warning("INVIGILATOR_PASSCODE_HASH not set. Dev invigilator passcode for this run: %s", dev)
-    print(f"\n*** Assist Zero dev invigilator passcode (this run only): {dev} ***\n", flush=True)
+    log.warning("%s_PASSCODE_HASH not set. Dev %s passcode for this run: %s", kind.upper(), kind, dev)
+    print(f"\n*** Assist Zero dev {kind} passcode (this run only): {dev} ***\n", flush=True)
     return hash_passcode(dev)
 
 

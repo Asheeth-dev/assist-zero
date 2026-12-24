@@ -1,5 +1,6 @@
 import { BookmarkCheck, Bookmark, ChevronLeft, ChevronRight, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
 import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
 import { Blindfold } from '../components/exam/Blindfold'
@@ -18,6 +19,7 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'error'
 const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation' } as const
 const SAVE_DELAY_MS = 800
 const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
+const GIVE_UP_MS = 25_000 // the answer box can be locked meanwhile; the server's slowest reply (Claude, one retry) takes about 17 s
 
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
@@ -42,6 +44,7 @@ export function ExamPage() {
   const [current, setCurrent] = useState<string>(() => store.get(`az:${sid}:q`) ?? 'Q1')
   const [mode, setMode] = useState<Mode>('IDLE')
   const [busy, setBusy] = useState<string | false>(false)  // what is happening, shown to the candidate
+  const [rewriting, setRewriting] = useState(false)  // a voice action may be changing the answer: no typing meanwhile
   const [receipt, setReceipt] = useState<ActionResult | null>(null)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -56,7 +59,8 @@ export function ExamPage() {
   const loadGen = useRef(0)
   const live = useRef({ mode, current, busy, paper, status })
   useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
-  const saveRef = useRef<(qid: string) => Promise<void>>(async () => {})
+  const lastSave = useRef<Record<string, Promise<unknown>>>({})
+  const saveRef = useRef<(qid: string) => Promise<unknown>>(async () => null)
 
   const say = useCallback((text: string) => {
     setFeedback(text)
@@ -66,8 +70,9 @@ export function ExamPage() {
 
   const applyAnswer = useCallback((a: AnswerView) => {
     setAnswers((x) => ({ ...x, [a.question_id]: a }))
-    setDrafts((x) => ({ ...x, [a.question_id]: a.content }))
-  }, [])
+    // Typing that is not saved yet stays on the screen; its own save follows.
+    if (store.get(`az:${sid}:draft:${a.question_id}`) === null) setDrafts((x) => ({ ...x, [a.question_id]: a.content }))
+  }, [sid])
 
   // ------------------------------------------------------------ load + crash recovery
   const load = useCallback(async () => {
@@ -100,20 +105,25 @@ export function ExamPage() {
   useEffect(() => { store.set(`az:${sid}:q`, current) }, [sid, current])
 
   // ------------------------------------------------------------ autosave of keyboard edits
-  const save = useCallback(async (qid: string) => {
+  /** Saves a question's unsaved typing, after any save of it already on its way. Resolves to the error if it failed. */
+  const save = useCallback((qid: string) => {
     window.clearTimeout(timers.current[qid]); delete timers.current[qid]; delete unsavedSince.current[qid]
-    const value = store.get(`az:${sid}:draft:${qid}`)
-    if (value === null) return
-    setSaves((x) => ({ ...x, [qid]: 'saving' }))
-    try {
-      const r = await api<ActionResult>(`/sessions/${sid}/answers/${qid}`, { method: 'PUT', body: { content: value } })
-      setAnswers((x) => ({ ...x, [qid]: r.answer }))
-      if (store.get(`az:${sid}:draft:${qid}`) === value) store.del(`az:${sid}:draft:${qid}`)
-      setSaves((x) => ({ ...x, [qid]: 'saved' }))
-    } catch (e) {
-      setSaves((x) => ({ ...x, [qid]: 'error' }))
-      if (!(e instanceof ApiError && e.status === 409)) timers.current[qid] = window.setTimeout(() => void saveRef.current(qid), 3000)
-    }
+    return (lastSave.current[qid] = Promise.resolve(lastSave.current[qid]).then(async () => {
+      const value = store.get(`az:${sid}:draft:${qid}`)
+      if (value === null) return null
+      setSaves((x) => ({ ...x, [qid]: 'saving' }))
+      try {
+        const r = await api<ActionResult>(`/sessions/${sid}/answers/${qid}`, { method: 'PUT', body: { content: value }, timeoutMs: GIVE_UP_MS })
+        setAnswers((x) => ({ ...x, [qid]: r.answer }))
+        if (store.get(`az:${sid}:draft:${qid}`) === value) store.del(`az:${sid}:draft:${qid}`)
+        setSaves((x) => ({ ...x, [qid]: 'saved' }))
+        return null
+      } catch (e) {
+        setSaves((x) => ({ ...x, [qid]: 'error' }))
+        if (!(e instanceof ApiError && e.status === 409)) timers.current[qid] = window.setTimeout(() => void saveRef.current(qid), 3000)
+        return e
+      }
+    }))
   }, [sid])
 
   useEffect(() => { saveRef.current = save }, [save])
@@ -127,7 +137,9 @@ export function ExamPage() {
     timers.current[qid] = window.setTimeout(() => void save(qid), Math.min(SAVE_DELAY_MS, since + SAVE_MAX_WAIT_MS - Date.now()))
   }, [sid, save])
 
-  const flushSaves = useCallback(() => Promise.all(Object.keys(timers.current).map((q) => save(q))), [save])
+  /** Brings everything typed so far to the server before the action that follows. Resolves to the errors by question. */
+  const flushSaves = useCallback(async () => Object.fromEntries(
+    await Promise.all((live.current.paper?.questions ?? []).map(async (x) => [x.id, await save(x.id)] as const))), [save])
 
   // ------------------------------------------------------------ actions (voice + buttons)
   const handle = useCallback((r: ActionResult) => {
@@ -145,17 +157,20 @@ export function ExamPage() {
   }, [say, load])
 
   const send = useCallback(async (m: Exclude<Mode, 'IDLE'>, transcript: string) => {
-    await flushSaves()  // voice edits apply to the saved answer, so pending typing is saved first
-    setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command')
+    const qid = live.current.current
+    // Voice changes the saved answer, so typing is saved first. The box locks before that (flushSync: at once), because
+    // anything typed later would still be based on the old answer, and saving it would undo the spoken words.
+    flushSync(() => { setRewriting(true); setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command') })
     try {
-      handle(await api<ActionResult>(`/sessions/${sid}/${m === 'DICTATE' ? 'dictate' : 'command'}`,
-        { body: { question_id: live.current.current, transcript } }))
-    } catch (e) { fail(e) } finally { setBusy(false) }
+      const unsaved = (await flushSaves())[qid]
+      if (unsaved) throw unsaved
+      handle(await api<ActionResult>(`/sessions/${sid}/${m === 'DICTATE' ? 'dictate' : 'command'}`, { body: { question_id: qid, transcript }, timeoutMs: GIVE_UP_MS }))
+    } catch (e) { fail(e) } finally { setRewriting(false); setBusy(false) }
   }, [sid, flushSaves, handle, fail])
 
   const button = useCallback(async (tool: string, args: Record<string, unknown>) => {
-    await flushSaves()
     setBusy('Working')
+    await flushSaves()
     try { handle(await api<ActionResult>(`/sessions/${sid}/action`, { body: { question_id: live.current.current, tool, args } })) }
     catch (e) { fail(e) } finally { setBusy(false) }
   }, [sid, flushSaves, handle, fail])
@@ -246,11 +261,12 @@ export function ExamPage() {
     store.set(firedKey, [...fired].join(','))
   }, [remaining, thresholds, status, deadline, sid, say])
 
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (timeOver = false) => {
     setConfirmSubmit(false)
-    await flushSaves()
     setBusy('Locking your answers and signing the audit record')
     try {
+      const unsaved = Object.values(await flushSaves()).find(Boolean)
+      if (unsaved && !timeOver) throw unsaved  // at time-over the server takes no more typing, so submit what it has
       const r = await api<SubmitResult>(`/sessions/${sid}/submit`, { method: 'POST' })
       setSubmitted(r); setStatus('submitted')
       say('Exam submitted. Your answers are locked and the audit record is signed.')
@@ -258,7 +274,7 @@ export function ExamPage() {
   }, [sid, flushSaves, say, fail])
 
   useEffect(() => {
-    if (status === 'in_progress' && deadline && remaining === 0) { say('Time is over. Submitting your answers.'); void submit() }
+    if (status === 'in_progress' && deadline && remaining === 0) { say('Time is over. Submitting your answers.'); void submit(true) }
   }, [remaining, status, deadline, submit, say])
 
   // ------------------------------------------------------------ render
@@ -374,7 +390,7 @@ export function ExamPage() {
           </Section>
 
           <Section id="answer" title="Your answer">
-            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} />
+            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting} />
             <p className="text-sm text-muted" aria-live="polite">
               {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
               {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
@@ -420,20 +436,20 @@ function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; lock
   )
 }
 
-function Workspace({ q, a, value, onType, disabled }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean }) {
+function Workspace({ q, a, value, onType, disabled, readOnly }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean; readOnly: boolean }) {
   if (q.type === 'math') return (
     <div className="space-y-3">
       <MathPreview lines={a?.math ?? []} />
-      <Editor id={`ans-${q.id}`} label="Spoken-math source (one expression per line; typing allowed)" value={value} onChange={onType} disabled={disabled} rows={4} />
+      <Editor id={`ans-${q.id}`} label="Spoken-math source (one expression per line; typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} rows={4} />
     </div>
   )
   if (q.type === 'code') return (
     <div className="space-y-3">
       <CodeView code={a?.content ?? ''} />
-      <Editor id={`ans-${q.id}`} label="Code (typing allowed; never run or auto-corrected)" value={value} onChange={onType} disabled={disabled} mono rows={8} />
+      <Editor id={`ans-${q.id}`} label="Code (typing allowed; never run or auto-corrected)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} mono rows={8} />
     </div>
   )
-  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} rows={q.type === 'data' ? 6 : 12} />
+  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} rows={q.type === 'data' ? 6 : 12} />
 }
 
 function ModeBadge({ mode, busy }: { mode: Mode; busy: boolean }) {
