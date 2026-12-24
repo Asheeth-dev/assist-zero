@@ -120,6 +120,33 @@ def test_lockout_counts_each_client_behind_a_trusted_proxy(monkeypatch):
     approval_lockout.fails.clear()
 
 
+def freeze(c: TestClient, passcode: str) -> int:
+    sid = c.post("/api/sessions", json={"candidate_name": "X", "exam_id": EXAM}).json()["id"]
+    return c.post(f"/api/sessions/{sid}/dictionary/freeze",
+                  json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": passcode}).status_code
+
+
+def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard():
+    """Regression: one passcode did both, and the candidate's browser can read whatever is typed into it."""
+    c = fresh()
+    assert freeze(c, "approve") == 200
+    assert c.post("/api/invigilator/login", json={"passcode": "approve"}).status_code == 401
+    assert freeze(c, "letmein") == 403  # and the dashboard passcode is never needed on that screen
+    login_lockout.fails.clear()
+    approval_lockout.fails.clear()
+
+
+def test_a_right_approval_does_not_clear_wrong_dashboard_guesses():
+    """A candidate who has seen the approval passcode could otherwise use it to guess the dashboard one for ever."""
+    login_lockout.fails.clear()
+    c = fresh()
+    guess = lambda: c.post("/api/invigilator/login", json={"passcode": "nope"}).status_code  # noqa: E731
+    assert [guess() for _ in range(4)] == [401] * 4
+    assert freeze(c, "approve") == 200
+    assert [guess(), guess()] == [401, 429]
+    login_lockout.fails.clear()
+
+
 def test_dashboard_polls_check_only_new_entries_and_verify_rechecks_all(client, monkeypatch):
     """Each 5-second poll re-verified every chain from the start; with long exams one poll took longer than 5 s."""
     from app import ledger
@@ -160,30 +187,3 @@ def test_invigilator_can_submit_an_exam_whose_time_is_over():
     assert last["event_type"] == "SUBMITTED" and last["payload"]["submitted_by"] == "invigilator"
     pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/answer-script.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-
-
-def freeze(c: TestClient, passcode: str) -> int:
-    sid = c.post("/api/sessions", json={"candidate_name": "X", "exam_id": EXAM}).json()["id"]
-    return c.post(f"/api/sessions/{sid}/dictionary/freeze",
-                  json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": passcode}).status_code
-
-
-def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard():
-    """Regression: one passcode did both, and the candidate's browser can read whatever is typed into it."""
-    c = fresh()
-    assert freeze(c, "approve") == 200
-    assert c.post("/api/invigilator/login", json={"passcode": "approve"}).status_code == 401
-    assert freeze(c, "letmein") == 403  # and the dashboard passcode is never needed on that screen
-    login_lockout.fails.clear()
-    approval_lockout.fails.clear()
-
-
-def test_a_right_approval_does_not_clear_wrong_dashboard_guesses():
-    """A candidate who has seen the approval passcode could otherwise use it to guess the dashboard one for ever."""
-    login_lockout.fails.clear()
-    c = fresh()
-    guess = lambda: c.post("/api/invigilator/login", json={"passcode": "nope"}).status_code  # noqa: E731
-    assert [guess() for _ in range(4)] == [401] * 4
-    assert freeze(c, "approve") == 200
-    assert [guess(), guess()] == [401, 429]
-    login_lockout.fails.clear()
