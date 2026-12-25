@@ -184,9 +184,15 @@ def test_invigilator_can_submit_an_exam_whose_time_is_over(client):
     sid = make_started(student)
     student.put(f"/api/sessions/{sid}/answers/Q1", json={"content": "saved before the laptop died"})
     assert inv.post(f"/api/invigilator/sessions/{sid}/submit").status_code == 409  # the candidate still has time
-    with SessionLocal() as db:
-        db.get(ExamSession, sid).ends_at = executor.now() - timedelta(seconds=1)
-        db.commit()
+
+    def ended(seconds_ago: float):
+        with SessionLocal() as db:
+            db.get(ExamSession, sid).ends_at = executor.now() - timedelta(seconds=seconds_ago)
+            db.commit()
+
+    ended(1)
+    assert inv.post(f"/api/invigilator/sessions/{sid}/submit").status_code == 409  # their last words may still be arriving
+    ended(5)
     assert student.post(f"/api/invigilator/sessions/{sid}/submit").status_code == 401  # a student cookie is not enough
     r = inv.post(f"/api/invigilator/sessions/{sid}/submit")
     assert r.status_code == 200 and r.json()["status"] == "submitted"

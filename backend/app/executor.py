@@ -72,8 +72,8 @@ def answer(db: Session, sid: str, qid: str) -> Answer:
 LATE = timedelta(seconds=5)
 
 
-def time_over(s: ExamSession, late: timedelta = timedelta()) -> bool:
-    return bool(s.ends_at) and now() >= _aware(s.ends_at) + late  # not remaining_seconds(): its whole seconds end it up to 1 s early
+def time_over(s: ExamSession) -> bool:
+    return bool(s.ends_at) and now() >= _aware(s.ends_at) + LATE  # not remaining_seconds(): its whole seconds end it up to 1 s early
 
 
 def require_active(s: ExamSession) -> None:
@@ -81,7 +81,7 @@ def require_active(s: ExamSession) -> None:
         raise ActionError("This exam has been submitted. Answers are locked.")
     if s.status != "in_progress":
         raise ActionError("The exam has not started yet.")
-    if time_over(s, LATE):
+    if time_over(s):
         raise ActionError("Time is over. Your answers are saved and locked.")
 
 

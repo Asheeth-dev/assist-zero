@@ -146,7 +146,8 @@ def submit_for_candidate(sid: str, db: Session = Depends(get_db)):
 
     def finalise(db: Session, s: ExamSession) -> dict:
         if s.status == "in_progress" and not executor.time_over(s):
-            raise executor.ActionError("The candidate still has time left. Only an exam whose time is over can be submitted here.")
+            raise executor.ActionError("The candidate still has time left, or their last words are still arriving. An exam can "
+                                       "be submitted here 5 seconds after its time is over.")
         executor.submit(db, s, by="invigilator")
         return {"status": s.status, "final_root_hash": s.final_root_hash}
 
