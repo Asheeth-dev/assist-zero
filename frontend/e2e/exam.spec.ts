@@ -1,11 +1,10 @@
 // Speech transcripts are MOCKED (backend/tests/mock_wispr.py); audio capture, routing, grammars, ledger are real.
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { DB_FILE } from '../playwright.config'
-import { feedback, hold, startExam } from './helpers'
+import { endsIn, feedback, hold, press, startExam } from './helpers'
 
 const REFUSAL = 'Scribe mode only. I cannot provide answers or hints.'
+const onServer = async (page: Page, sid: string): Promise<string> => (await (await page.request.get(`/api/sessions/${sid}/state`)).json()).answers[0].content
 
 test('DICTATE bypasses AI; COMMAND drives all six tools; malpractice is refused and logged', async ({ page }) => {
   const sid = await startExam(page)
@@ -128,25 +127,50 @@ test('a stale load after refresh cannot overwrite recovered typing', async ({ pa
   await expect(box).toHaveValue('Saved part. Unsaved part.')
 })
 
-test('typing straight through to time-over keeps the words, with saves along the way', async ({ page }) => {
+test('typing straight through to time-over keeps every word, even when the last save arrives late', async ({ page }) => {
   const sid = await startExam(page)
-  // Move the server deadline to 8 s from now; the reload syncs the on-screen timer to it.
-  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=8)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
-  await page.reload()
   const saves: number[] = []
   page.on('response', (r) => { if (r.request().method() === 'PUT' && r.url().includes('/answers/Q1')) saves.push(r.status()) })
+  await page.route('**/answers/Q1', async (r) => { await page.waitForTimeout(1500); await r.continue() })  // a slow network
+  endsIn(sid, 8)
+  await page.reload()
   const box = page.locator('#ans-Q1')
-  let typed = ''
-  while (!(await page.getByRole('heading', { name: 'Exam submitted' }).isVisible())) {  // never pauses for 800 ms
-    const word = `w${typed.length} `
-    await box.pressSequentially(word, { delay: 15, timeout: 2000 }).catch(() => {})
-    typed += word
-  }
-  const saved: string = (await (await page.request.get(`/api/sessions/${sid}/state`)).json()).answers[0].content
+  for (let n = 0; await box.isEditable({ timeout: 3000 }); n++) await box.pressSequentially(`w${n} `, { delay: 15, timeout: 2000 }).catch(() => {})  // never pauses for 800 ms
+  const typed = await box.inputValue()  // the box closes when the time is up
+  await expect(page.getByRole('heading', { name: 'Exam submitted' })).toBeVisible()
+  expect(await onServer(page, sid)).toBe(typed)
   expect(saves.length).toBeGreaterThanOrEqual(2)  // at least one save while typing, plus the final one at time-over
-  expect(saves.every((code) => code === 200)).toBe(true)  // the final save is not refused as "time is over"
-  expect(saved.length).toBeGreaterThan(typed.length - 20)  // only keystrokes after the timer hit zero may be missing
-  expect(typed.startsWith(saved.trim())).toBe(true)
+})
+
+for (const [when, speak] of [['just before', hold], ['until after', press]] as const) {
+  test(`words spoken ${when} the time runs out are kept`, async ({ page }) => {
+    const sid = await startExam(page)
+    let submits = 0
+    page.on('request', (r) => { if (r.url().endsWith('/submit')) submits++ })
+    await page.route('**/dictate', async (r) => { await page.waitForTimeout(2500); await r.continue() })  // a slow network
+    endsIn(sid, 7)
+    await page.reload()
+    await expect(page.getByText('LIVE', { exact: true })).toBeVisible()
+    await expect(page.getByRole('timer')).toHaveText('0:03')
+    await speak(page, 'D', 'spoken to the very end full stop')  // hold lets go after a second, press never does
+    await expect(page.getByRole('heading', { name: 'Exam submitted' })).toBeVisible({ timeout: 15_000 })
+    expect(await onServer(page, sid)).toBe('spoken to the very end.')
+    expect(submits).toBe(1)
+  })
+}
+
+test('a speech engine that never answers cannot hold up the submission at time-over', async ({ page }) => {
+  await page.route('**/speech/config', async (r) => { await r.fulfill({ json: { ...await (await r.fetch()).json(), wispr: 'NOT_CONFIGURED' } }) })
+  await page.addInitScript(() => {  // the browser's own engine, which has no time limit: it starts and then never ends
+    class Silent { onstart?: () => void; start() { setTimeout(() => this.onstart?.()) } stop() {} abort() {} }
+    Object.assign(window, { SpeechRecognition: Silent, webkitSpeechRecognition: Silent })
+  })
+  const sid = await startExam(page)
+  endsIn(sid, 5)
+  await page.reload()
+  await expect(page.getByText('FALLBACK', { exact: true })).toBeVisible()
+  await press(page, 'D', '')
+  await expect(page.getByRole('heading', { name: 'Exam submitted' })).toBeVisible({ timeout: 14_000 })
 })
 
 test('the approver sees the exam time the candidate entered, before approving it', async ({ page }) => {
@@ -159,7 +183,6 @@ test('the approver sees the exam time the candidate entered, before approving it
 })
 
 // The screen and the server must agree on the answer, whatever the student types around a voice action.
-const onServer = async (page: Page, sid: string): Promise<string> => (await (await page.request.get(`/api/sessions/${sid}/state`)).json()).answers[0].content
 const PAST_AUTOSAVE = 1500
 
 test('typing while a spoken answer is on its way cannot undo it', async ({ page }) => {
@@ -231,7 +254,7 @@ test('the student cannot submit over unsaved typing, but time-over always submit
   await page.getByRole('button', { name: 'Yes, submit' }).click()
   await expect(page.getByRole('alert')).toContainText('Cannot reach the Assist Zero server')
   await expect(done).toBeHidden()
-  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=4)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
+  endsIn(sid, 4)
   await page.reload()
   await expect(done).toBeVisible({ timeout: 12_000 })
 })

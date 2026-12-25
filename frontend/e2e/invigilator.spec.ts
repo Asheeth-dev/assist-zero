@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { DB_FILE } from '../playwright.config'
-import { invigilatorLogin, PASSCODE, startExam } from './helpers'
+import { endsIn, invigilatorLogin, PASSCODE, startExam } from './helpers'
 
 test('dashboard: auth, role isolation, live policy event, scratchpad redaction, verify, tamper detection, certificate', async ({ page, browser }) => {
   const sid = await startExam(page, 'Rohan Verma')
@@ -53,7 +53,7 @@ test('dashboard: auth, role isolation, live policy event, scratchpad redaction, 
 test('invigilator submits for a candidate whose browser is gone after time-over', async ({ page, browser }) => {
   const sid = await startExam(page, 'Asha Iyer')
   await page.close() // the candidate's laptop died: no browser holds this exam's student cookie any more
-  execFileSync('python3', ['-c', `import sqlite3,datetime as d;c=sqlite3.connect(${JSON.stringify(DB_FILE)});c.execute("UPDATE exam_sessions SET ends_at=? WHERE id=?",((d.datetime.now(d.timezone.utc)-d.timedelta(seconds=5)).strftime('%Y-%m-%d %H:%M:%S.%f'),${JSON.stringify(sid)}));c.commit()`])
+  endsIn(sid, -5)
   const inv = await (await browser.newContext()).newPage()
   await invigilatorLogin(inv)
   await inv.goto(`/invigilator/${sid}`)

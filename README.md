@@ -92,7 +92,7 @@ flowchart TD
 * **Fair timing.**
   * The timer runs on the server and includes compensatory time: 20 minutes per hour by default, rounded the same way the setup screen shows it.
   * Audio alerts announce the time left.
-  * Typing autosaves at least every 5 seconds, so no words are lost at time-over.
+  * Typing autosaves at least every 5 seconds. When time runs out, the answer box closes, and the last typed and spoken words have 5 more seconds to arrive, so a slow network does not lose them.
 * **Accessible by design.**
   * Display: contrast themes, font size and zoom.
   * Speech: screen-reader mode, and an adjustable read-back speech rate with a Preview button.
@@ -119,6 +119,7 @@ flowchart TD
 * The approval screen shows the exam time the candidate entered, and the approval signs it.
 * Typing around a voice action can no longer erase the spoken words. If typing cannot be saved, dictation, commands and **Submit** say so and wait instead of continuing without it.
 * PDFs are made one at a time, so a class downloading together no longer runs the server out of memory.
+* Words typed or spoken right up to the end are kept. Before, the last seconds of typing could be lost on a slow network, and so could everything a student was still saying when time ran out.
 
 **Earlier fixes** ([`fd7ae8e`](https://github.com/bhavik-J/assist-zero/commit/fd7ae8e))
 * Compensatory time now rounds half up on the server, matching the setup screen. A 50-minute paper at 15 min/hour gets 63 minutes, not 62.
@@ -126,7 +127,7 @@ flowchart TD
 * Invigilators can submit an exam whose time is over when the candidate's browser is gone. The signed record and PDFs can then still be produced, and the audit trail records who submitted.
 
 **Audit fixes** ([#3](https://github.com/bhavik-J/assist-zero/pull/3), [#4](https://github.com/bhavik-J/assist-zero/pull/4))
-* No more lost words at time-over: typing saves at least every 5 seconds, and the deadline is checked to the exact moment.
+* Typing saves at least every 5 seconds, even when the student never pauses.
 * Simultaneous PDF downloads no longer fail.
 * Wrong passcodes lock out only the person who typed them, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
 * Dashboard refreshes re-verify only new audit entries, which makes them much faster. **Verify chain integrity** still checks everything.
