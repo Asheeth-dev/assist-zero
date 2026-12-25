@@ -29,7 +29,7 @@ def require_fixed_keys() -> None:
 def require_two_passcodes() -> None:
     if settings.approval_passcode_hash and settings.approval_passcode_hash == settings.invigilator_passcode_hash:
         raise RuntimeError("APPROVAL_PASSCODE_HASH is the same as INVIGILATOR_PASSCODE_HASH. The approval passcode is typed on "
-                           "the candidate's screen, so it must be a different one: otherwise it also opens the dashboard.")
+                           "the candidate's screen, so it must be a different one.")
 
 
 @asynccontextmanager

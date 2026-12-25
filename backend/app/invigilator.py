@@ -34,6 +34,10 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     if not check_passcode(body.passcode, passcode_hash("invigilator")):
         login_lockout.fail(key)
         raise HTTPException(401, "Incorrect invigilator passcode.")
+    # The startup check compares salted hashes, which differ even for the same word. Only here is the word itself known.
+    if check_passcode(body.passcode, passcode_hash("approval")):
+        raise HTTPException(403, "This passcode also approves exams, so candidates may have seen it and it cannot open the "
+                                 "dashboard. Set a new INVIGILATOR_PASSCODE_HASH on the server.")
     login_lockout.reset(key)
     issue(db, response, "invigilator", settings.invigilator_session_hours)
     db.commit()
