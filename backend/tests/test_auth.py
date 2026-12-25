@@ -9,6 +9,7 @@ from app.config import settings
 from app.db import SessionLocal, engine
 from app.main import app
 from app.models import ExamSession
+from app.security import hash_passcode
 from tests.conftest import make_started
 
 EXAM = "GATE-CS-SAMPLE-2026"
@@ -133,6 +134,15 @@ def test_the_passcode_typed_on_a_candidates_screen_does_not_open_the_dashboard(c
     assert freeze(client, "letmein") == 403  # and the dashboard passcode is never needed on that screen
     login_lockout.fails.clear()
     approval_lockout.fails.clear()
+
+
+def test_one_word_used_for_both_passcodes_does_not_open_the_dashboard(client, monkeypatch):
+    """Regression: every hash has its own salt, so the startup check cannot see that two hashes hold the same word."""
+    from app import invigilator as dashboard
+    monkeypatch.setattr(dashboard, "passcode_hash", lambda kind: hash_passcode("same word"))
+    r = client.post("/api/invigilator/login", json={"passcode": "same word"})
+    assert r.status_code == 403 and not r.cookies
+    assert "new INVIGILATOR_PASSCODE_HASH" in r.json()["detail"]  # not the approval one: candidates may know the old word
 
 
 def test_a_right_approval_does_not_clear_wrong_dashboard_guesses(client):

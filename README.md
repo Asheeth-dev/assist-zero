@@ -175,7 +175,7 @@ Never type the dashboard passcode on a candidate's screen. Change the approval p
   cd backend && uv run python -m app.security hash 'your-passcode'
   ```
 
-  Run it once for each, and put the printed `scrypt$…` values in the two settings. The backend refuses to start if both hold the same value.
+  Run it once for each, and put the printed `scrypt$…` values in the two settings. The backend refuses to start if both hold the same value. If they are hashes of the same word, the dashboard refuses that word until you set a new dashboard passcode.
 
 ---
 
