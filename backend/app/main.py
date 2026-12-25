@@ -11,7 +11,7 @@ from .speech import api as speech_router
 from .invigilator import api as invigilator_router
 from .config import settings
 from .db import Base, engine
-from .security import invigilator_hash
+from .security import passcode_hash
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,13 +26,21 @@ def require_fixed_keys() -> None:
                            "answers become unreadable after a restart. See .env.example for how to generate them.")
 
 
+def require_two_passcodes() -> None:
+    if settings.approval_passcode_hash and settings.approval_passcode_hash == settings.invigilator_passcode_hash:
+        raise RuntimeError("APPROVAL_PASSCODE_HASH is the same as INVIGILATOR_PASSCODE_HASH. The approval passcode is typed on "
+                           "the candidate's screen, so it must be a different one.")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     require_fixed_keys()
+    require_two_passcodes()
     Base.metadata.create_all(engine)  # auto-init (SQLite fallback or fresh Postgres); Alembic for upgrades
     ledger.signing_key()
     crypto.encrypt("startup-check")  # loads or creates the field-encryption key
-    invigilator_hash()
+    passcode_hash("invigilator")
+    passcode_hash("approval")
     yield
 
 

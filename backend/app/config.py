@@ -34,8 +34,10 @@ class Settings(BaseSettings):
     invigilator_idle_minutes: float = 30.0
     student_session_hours: float = 12.0
 
-    # scrypt hash produced by `python -m app.security hash <passcode>`; empty -> random dev passcode logged once
-    invigilator_passcode_hash: str = ""
+    # scrypt hashes produced by `python -m app.security hash <passcode>`; empty -> random dev passcode logged once.
+    # Two passcodes, because the approval one is typed on the candidate's screen, where the candidate can read it:
+    invigilator_passcode_hash: str = ""  # opens the dashboard
+    approval_passcode_hash: str = ""  # approves a word list and exam time, and opens nothing else
     # Proxies in front of the backend that append to X-Forwarded-For. 0: count passcode failures per direct peer
     # address. Behind a proxy that peer is the proxy, so without this every user shares one failure counter.
     # Render sets RENDER=true and its load balancer appends the client address it saw, so 1 there. Too low only

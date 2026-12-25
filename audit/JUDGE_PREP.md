@@ -50,10 +50,10 @@ The previous AI-generated version of this file is in git history: `git show 8913
 
 ## 5. Authentication & roles
 
-- **Simple:** "The browser that starts an exam gets a key that opens only that exam. The invigilator has a passcode for a separate, read-only dashboard. Neither key opens the other's doors."
+- **Simple:** "The browser that starts an exam gets a key that opens only that exam. The invigilator has a passcode for a separate, read-only dashboard. Neither key opens the other's doors. What the invigilator types on the candidate's screen is a third one that only approves the exam."
 - **Technical:** "Student: a 256-bit random token in an HttpOnly, SameSite=Strict, Secure cookie scoped to `/api`, issued on session creation. Only its SHA-256 is stored, and it's checked against the URL's session id. Invigilator: scrypt-hashed passcode, 5 failures per 15 minutes lockout, 30-minute idle and 8-hour absolute expiry, server-side revocation on logout. Roles are isolated in both directions (tested)."
 - **One-liner:** "Per-exam HttpOnly cookies for students, a scrypt passcode with lockout and expiry for invigilators, and strict role isolation."
-- *Honest limits if probed:* "A candidate can't switch browsers mid-exam yet (there's no re-issue flow). Lockouts are in memory per process. The dictionary-freeze lockout is per session, which we'd tighten to per client."
+- *Honest limits if probed:* "A candidate can't switch browsers mid-exam yet (there's no re-issue flow). Lockouts are in memory per process. The approval passcode is shared by a sitting, so a candidate who read it could approve a later exam; one-time codes would close that."
 
 ## 6. Voice / speech pipeline
 
@@ -77,7 +77,7 @@ The previous AI-generated version of this file is in git history: `git show 8913
 ## 9. Reliability & fallbacks
 
 - **Simple:** "If the AI is down, rules take over. If the voice service is down, the browser's voice takes over. If voice fails entirely, typing still works, and unsaved typing survives a page refresh."
-- **Technical:** "Claude → offline regex parser. Wispr → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after time-out or submission. Each exam action runs under a per-session lock in one DB transaction."
+- **Technical:** "Claude → offline regex parser. Wispr → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after submission or 5 seconds after time-out, which lets the last words arrive on a slow network. Each exam action runs under a per-session lock in one DB transaction."
 - **One-liner:** "Every external dependency has a deterministic fallback, and the student can always type."
 - *Caveat to know:* the refresh-recovery E2E test is flaky (1 failure in 4 runs during the audit). Avoid improvising a refresh demo until it's fixed.
 

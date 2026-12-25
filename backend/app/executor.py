@@ -68,8 +68,12 @@ def answer(db: Session, sid: str, qid: str) -> Answer:
     return a
 
 
+# The browser closes the answer box on time, but its last save or dictation can still be on its way.
+LATE = timedelta(seconds=5)
+
+
 def time_over(s: ExamSession) -> bool:
-    return bool(s.ends_at) and now() >= _aware(s.ends_at)  # not remaining_seconds(): its whole seconds end it up to 1 s early
+    return bool(s.ends_at) and now() >= _aware(s.ends_at) + LATE  # not remaining_seconds(): its whole seconds end it up to 1 s early
 
 
 def require_active(s: ExamSession) -> None:

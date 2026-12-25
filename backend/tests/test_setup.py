@@ -4,7 +4,7 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from app import ledger, wispr_mcp
-from app.auth import login_lockout
+from app.auth import approval_lockout
 
 EXAM = "GATE-CS-SAMPLE-2026"
 
@@ -42,7 +42,7 @@ def test_rejects_bad_setup_input(client):
 def test_freeze_creates_signed_audit_entry_one(client, sid):
     terms = client.get(f"/api/sessions/{sid}/dictionary/candidates").json()[:5]
     terms.append({"term": "  Master   theorem ", "source": "invigilator"})
-    r = client.post(f"/api/sessions/{sid}/dictionary/freeze", json={"terms": terms, "invigilator_passcode": "letmein"})
+    r = client.post(f"/api/sessions/{sid}/dictionary/freeze", json={"terms": terms, "invigilator_passcode": "approve"})
     assert r.status_code == 200, r.text
     s = r.json()
     assert s["status"] == "frozen" and s["dictionary"][-1]["term"] == "Master theorem"
@@ -56,14 +56,24 @@ def test_freeze_creates_signed_audit_entry_one(client, sid):
     v = client.get(f"/api/sessions/{sid}/audit/verify").json()
     assert v["status"] == "VERIFIED" and v["entries_checked"] == 1
 
-    again = client.post(f"/api/sessions/{sid}/dictionary/freeze", json={"terms": terms, "invigilator_passcode": "letmein"})
+    again = client.post(f"/api/sessions/{sid}/dictionary/freeze", json={"terms": terms, "invigilator_passcode": "approve"})
     assert again.status_code == 409
+
+
+def test_approval_signs_the_exam_time(client):
+    """Regression: candidates enter their own exam length, and neither the approver nor the audit trail was told it."""
+    sid = client.post("/api/sessions", json={"candidate_name": "A", "exam_id": EXAM, "duration_minutes": 360,
+                                             "compensatory_minutes_per_hour": 60}).json()["id"]
+    client.post(f"/api/sessions/{sid}/dictionary/freeze",
+                json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "approve"})
+    signed = client.get(f"/api/sessions/{sid}/audit").json()[0]["payload"]
+    assert (signed["duration_minutes"], signed["compensatory_minutes_per_hour"], signed["total_minutes"]) == (360, 60, 720)
 
 
 def test_freeze_rejects_sentences_and_formulas(client, sid):
     for term in ["T(n) = 2T(n/2) + n", "A heap is a complete binary tree"]:
         r = client.post(f"/api/sessions/{sid}/dictionary/freeze",
-                        json={"terms": [{"term": term, "source": "invigilator"}], "invigilator_passcode": "letmein"})
+                        json={"terms": [{"term": term, "source": "invigilator"}], "invigilator_passcode": "approve"})
         assert r.status_code == 422
     assert client.get(f"/api/sessions/{sid}").json()["status"] == "setup"
 
@@ -72,9 +82,9 @@ def test_wrong_passcode_locks_out(client, sid):
     body = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
     codes = [client.post(f"/api/sessions/{sid}/dictionary/freeze", json=body).status_code for _ in range(6)]
     assert codes == [403] * 5 + [429]
-    body["invigilator_passcode"] = "letmein"
+    body["invigilator_passcode"] = "approve"
     assert client.post(f"/api/sessions/{sid}/dictionary/freeze", json=body).status_code == 429
-    login_lockout.reset("login:testclient")
+    approval_lockout.reset("login:testclient")
 
 
 def test_new_session_does_not_reset_passcode_lockout(client):
@@ -85,18 +95,17 @@ def test_new_session_does_not_reset_passcode_lockout(client):
         first = new()
         assert [client.post(f"/api/sessions/{first}/dictionary/freeze", json=body).status_code for _ in range(5)] == [403] * 5
         assert client.post(f"/api/sessions/{new()}/dictionary/freeze", json=body).status_code == 429
-        assert client.post("/api/invigilator/login", json={"passcode": "letmein"}).status_code == 429  # same secret, same counter
     finally:
-        login_lockout.reset("login:testclient")
+        approval_lockout.reset("login:testclient")
 
 
 def test_mcp_not_connected_falls_back(client, sid):
     assert client.get("/api/integrations/wispr-mcp/status").json()["state"] == "NOT_CONNECTED"
-    body = {"query": "glossary", "invigilator_passcode": "letmein"}
+    body = {"query": "glossary", "invigilator_passcode": "approve"}
     assert client.post(f"/api/sessions/{sid}/dictionary/mcp-import", json=body).status_code == 409
 
 
-def test_mcp_import_needs_the_invigilator_passcode(client, sid, monkeypatch):
+def test_mcp_import_needs_the_approval_passcode(client, sid, monkeypatch):
     """The import searches the invigilator's own Wispr notes, so the candidate's cookie alone must not be enough."""
     searched = []
 
@@ -110,9 +119,9 @@ def test_mcp_import_needs_the_invigilator_passcode(client, sid, monkeypatch):
     assert client.post(url, json={"query": "answer key"}).status_code == 422
     assert client.post(url, json={"query": "answer key", "invigilator_passcode": "wrong"}).status_code == 403
     assert searched == []
-    r = client.post(url, json={"query": "glossary", "invigilator_passcode": "letmein"})
+    r = client.post(url, json={"query": "glossary", "invigilator_passcode": "approve"})
     assert r.status_code == 200 and r.json() == [{"term": "heap", "source": "wispr_mcp"}] and searched == ["glossary"]
-    login_lockout.reset("login:testclient")
+    approval_lockout.reset("login:testclient")
 
 
 def test_mcp_adapter_extracts_terms_only():

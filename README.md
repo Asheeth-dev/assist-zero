@@ -20,7 +20,7 @@
 | Service | URL | Notes |
 | :--- | :--- | :--- |
 | **Exam workstation** | https://assist-zero.netlify.app | Candidate setup and exam console (Netlify) |
-| **Invigilator dashboard** | https://assist-zero.netlify.app/invigilator | Passcode-protected; see [Invigilator passcode](#invigilator-passcode) |
+| **Invigilator dashboard** | https://assist-zero.netlify.app/invigilator | Passcode-protected; see [Passcodes](#passcodes) |
 | **Mirror** | https://assist-zero-1.onrender.com | The same app on a Render static site |
 | **Backend API (Swagger)** | https://assist-zero.onrender.com/docs | FastAPI on Render; both frontends proxy `/api/*` to it |
 
@@ -79,7 +79,7 @@ flowchart TD
   * The app can be installed to an Android home screen.
 * **Verbatim dictation.** Spoken punctuation ("comma", "full stop", "new paragraph") becomes punctuation, and nothing else changes. Spoken maths becomes typeset notation ("T of n equals 2 T of n over 2 plus n" → T(n) = 2T(n/2) + n), and spoken code becomes Python. Neither is ever solved, completed or corrected.
 * **Zero-assist policy guard.** A deterministic guard refuses requests for answers, hints, formulas, explanations or code fixes before any AI sees them. Refusals are logged neutrally, not as an accusation. Edits of the student's own words, such as "replace prove with show", are never refused. Claude only routes commands to one of six tools, and every word it passes on must be copied exactly from what the student said. Without `ANTHROPIC_API_KEY`, offline rules route commands instead.
-* **Pre-exam word list.** The invigilator approves the technical terms the speech engine should expect, such as "Dijkstra", and freezes the list with the passcode. That approval becomes entry #1 of the audit trail.
+* **Pre-exam word list.** The invigilator approves the technical terms the speech engine should expect, such as "Dijkstra", and freezes the list with the approval passcode. That approval, including the exam time, becomes entry #1 of the audit trail.
 * **Signed, encrypted audit trail.**
   * Every entry is SHA-256 hash-chained and Ed25519-signed, and the final root is signed at submission.
   * Answers, the scratchpad and audit payloads are encrypted with AES-256-GCM.
@@ -92,7 +92,7 @@ flowchart TD
 * **Fair timing.**
   * The timer runs on the server and includes compensatory time: 20 minutes per hour by default, rounded the same way the setup screen shows it.
   * Audio alerts announce the time left.
-  * Typing autosaves at least every 5 seconds, so no words are lost at time-over.
+  * Typing autosaves at least every 5 seconds. When time runs out, the answer box closes, and the last typed and spoken words have 5 more seconds to arrive, so a slow network does not lose them.
 * **Accessible by design.**
   * Display: contrast themes, font size and zoom.
   * Speech: screen-reader mode, and an adjustable read-back speech rate with a Preview button.
@@ -114,17 +114,24 @@ flowchart TD
 * New keyboard shortcuts: `Ctrl+Shift+Q` reads the question, and `Ctrl+Shift+Arrow` moves between questions.
 * `npm run dev:phone` and `npm run phone:preview` for testing on a real or emulated phone (see [Run it locally](#run-it-locally)).
 
-**Latest fixes** ([`fd7ae8e`](https://github.com/bhavik-J/assist-zero/commit/fd7ae8e))
+**Exam-day safety**
+* Approvals on the candidate's screen have their own passcode, which does not open the dashboard. Set `APPROVAL_PASSCODE_HASH` as well (see [Passcodes](#passcodes)).
+* The approval screen shows the exam time the candidate entered, and the approval signs it.
+* Typing around a voice action can no longer erase the spoken words. If typing cannot be saved, dictation, commands and **Submit** say so and wait instead of continuing without it.
+* PDFs are made one at a time, so a class downloading together no longer runs the server out of memory.
+* Words typed or spoken right up to the end are kept. Before, the last seconds of typing could be lost on a slow network, and so could everything a student was still saying when time ran out.
+
+**Earlier fixes** ([`fd7ae8e`](https://github.com/bhavik-J/assist-zero/commit/fd7ae8e))
 * Compensatory time now rounds half up on the server, matching the setup screen. A 50-minute paper at 15 min/hour gets 63 minutes, not 62.
 * Voice edits that contain words like "prove", "formula" or "hint" (for example "replace prove with show") are no longer refused and logged as help requests.
 * Invigilators can submit an exam whose time is over when the candidate's browser is gone. The signed record and PDFs can then still be produced, and the audit trail records who submitted.
 
 **Audit fixes** ([#3](https://github.com/bhavik-J/assist-zero/pull/3), [#4](https://github.com/bhavik-J/assist-zero/pull/4))
-* No more lost words at time-over: typing saves at least every 5 seconds, and the deadline is checked to the exact moment.
+* Typing saves at least every 5 seconds, even when the student never pauses.
 * Simultaneous PDF downloads no longer fail.
 * Wrong passcodes lock out only the person who typed them, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
 * Dashboard refreshes re-verify only new audit entries, which makes them much faster. **Verify chain integrity** still checks everything.
-* The Wispr Flow MCP glossary import now needs the invigilator passcode.
+* The Wispr Flow MCP glossary import now needs a passcode.
 * Hindi and Kannada word counts and integrity checks are correct.
 * A blocked microphone no longer causes an unhandled error, and the site has a favicon.
 
@@ -141,28 +148,35 @@ flowchart TD
 ## Try the demo
 
 1. Open **https://assist-zero.netlify.app** and click **Start demo exam**. This uses the simulated profile *Ananya Rao* and the sample GATE Computer Science paper.
-2. Enter the [invigilator passcode](#invigilator-passcode) and click **Approve & freeze** to lock the word list.
+2. Check the exam time, enter the [approval passcode](#passcodes) and click **Approve & freeze** to lock the word list.
 3. Click **Go to exam console**, then **Start exam**.
 4. Hold **Hold to dictate** and speak an answer. On a phone, use the touch bar at the bottom of the screen.
 5. Hold **Hold for command** and try "go to question 2", "read my answer" or "replace *a word* with *another word*".
 6. To see a refusal, ask "what is the answer to question 2".
-7. In another browser, open **/invigilator** and sign in to watch the live feed. Click **Verify chain integrity**.
+7. In another browser, open **/invigilator** and sign in with the dashboard passcode to watch the live feed. Click **Verify chain integrity**.
 8. Back on the exam, click **Submit exam**, then download the answer script and audit certificate.
 
 ---
 
-## Invigilator passcode
+## Passcodes
 
-The same passcode signs in to the dashboard, approves the word list on the candidate's screen, and unlocks the Wispr Flow glossary import. Five wrong attempts lock that client out for 15 minutes.
+There are two, because the candidate's browser can read anything typed on the candidate's screen:
 
-* **Not configured (development and the demo):** if `INVIGILATOR_PASSCODE_HASH` is empty, the backend makes up a random passcode at every start and prints it in its log. On Render, open the backend service's **Logs** and search for `dev invigilator passcode`. It changes every time the backend restarts.
-* **Your own passcode:** store only its scrypt hash.
+| Passcode | Typed on | What it opens | Setting |
+| :--- | :--- | :--- | :--- |
+| **Dashboard** (labelled "Invigilator passcode") | `/invigilator`, on the invigilator's own device | Every exam on the dashboard | `INVIGILATOR_PASSCODE_HASH` |
+| **Approval** | The candidate's screen, before the exam | Approves the word list and exam time, and unlocks the Wispr Flow glossary import. Nothing else | `APPROVAL_PASSCODE_HASH` |
+
+Never type the dashboard passcode on a candidate's screen. Change the approval passcode between sittings, because a candidate who has seen it could approve a later exam. Five wrong attempts lock that client out for 15 minutes.
+
+* **Not configured (development and the demo):** the backend makes up a random passcode for each empty setting at every start and prints it in its log. On Render, open the backend service's **Logs** and search for `this run only`. Both change every time the backend restarts.
+* **Your own passcodes:** choose two different ones and store only their scrypt hashes.
 
   ```bash
   cd backend && uv run python -m app.security hash 'your-passcode'
   ```
 
-  Put the printed `scrypt$…` value in `INVIGILATOR_PASSCODE_HASH`.
+  Run it once for each, and put the printed `scrypt$…` values in the two settings. The backend refuses to start if both hold the same value. If they are hashes of the same word, the dashboard refuses that word until you set a new dashboard passcode.
 
 ---
 
@@ -190,7 +204,7 @@ npm run dev
 * It is served over HTTPS because Chrome only allows the microphone on secure pages, and the sign-in cookies are Secure. Accept the warning for the self-signed development certificate.
 * To see the app in an emulated Android phone window on your laptop instead, keep `dev:phone` running and run `npm run phone:preview`.
 
-With no configuration, the backend uses SQLite (`backend/assist_zero.db`), generates development keys in `backend/.keys/`, and prints a development invigilator passcode. Copy [`.env.example`](.env.example) to `.env` in the repo root to change anything.
+With no configuration, the backend uses SQLite (`backend/assist_zero.db`), generates development keys in `backend/.keys/`, and prints two development [passcodes](#passcodes). Copy [`.env.example`](.env.example) to `.env` in the repo root to change anything.
 
 ---
 
@@ -200,7 +214,8 @@ With no configuration, the backend uses SQLite (`backend/assist_zero.db`), gener
 | :--- | :--- | :--- |
 | `DATABASE_URL` | Postgres for persistent exams | SQLite; on Render it is wiped at every restart |
 | `AUDIT_SIGNING_KEY`, `AUDIT_ENCRYPTION_KEY` | Fixed Ed25519 signing key and AES-256-GCM key (base64, 32 bytes). **Required with `DATABASE_URL`** | Development keys in `backend/.keys/` |
-| `INVIGILATOR_PASSCODE_HASH` | Your own invigilator passcode | A random passcode at every start |
+| `INVIGILATOR_PASSCODE_HASH` | Your own dashboard passcode | A random passcode at every start |
+| `APPROVAL_PASSCODE_HASH` | Your own approval passcode, typed on candidates' screens. Must be a different one | A random passcode at every start |
 | `TRUSTED_PROXY_HOPS` | Proxies in front of the backend, so lockouts count per person | 1 on Render, 0 elsewhere |
 | `ANTHROPIC_API_KEY` | Claude routing for COMMAND mode | Offline rules |
 | `WISPR_API_KEY` | Wispr Flow real-time speech | Browser speech recognition |
@@ -234,7 +249,8 @@ The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite.
 * **Root directory:** `backend`.
 * **Runtime:** Docker. `backend/Dockerfile` includes Playwright Chromium and the Noto Indic fonts.
 * **Environment:**
-  * For real use, set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY` and `INVIGILATOR_PASSCODE_HASH`. Without a database, every restart deletes all exams.
+  * For real use, set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY`, `INVIGILATOR_PASSCODE_HASH` and `APPROVAL_PASSCODE_HASH`. Without a database, every restart deletes all exams.
+  * For real use, also choose a plan with at least 1 GB of memory. Making a PDF takes the server to about 500 MB, and the free plan has only 512 MB.
   * Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed.
 
 ### Frontend: Netlify

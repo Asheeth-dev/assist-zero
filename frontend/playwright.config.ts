@@ -12,17 +12,21 @@ export const E2E_DIR = join(tmpdir(), 'assist-zero-e2e')
 export const SCRIPT_FILE = join(E2E_DIR, 'next-transcript.txt')
 export const DB_FILE = join(E2E_DIR, 'e2e.db')
 export const PASSCODE = 'e2e-invigilator-pass'
+export const APPROVAL = 'e2e-approval-pass'
 
 const isMain = !process.env.AZ_E2E_INIT
 if (isMain) {
   process.env.AZ_E2E_INIT = '1'
   rmSync(E2E_DIR, { recursive: true, force: true })
   mkdirSync(E2E_DIR, { recursive: true })
-  process.env.AZ_E2E_HASH = execSync(`uv run --quiet python -m app.security hash ${PASSCODE}`, { cwd: '../backend' }).toString().trim()
+  const hash = (passcode: string) => execSync(`uv run --quiet python -m app.security hash ${passcode}`, { cwd: '../backend' }).toString().trim()
+  process.env.AZ_E2E_HASH = hash(PASSCODE)
+  process.env.AZ_E2E_APPROVAL_HASH = hash(APPROVAL)
 }
 const chromium = '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome'
 const backendEnv = {
   DATABASE_URL: `sqlite:///${DB_FILE}`, KEY_DIR: join(E2E_DIR, 'keys'), INVIGILATOR_PASSCODE_HASH: process.env.AZ_E2E_HASH!,
+  APPROVAL_PASSCODE_HASH: process.env.AZ_E2E_APPROVAL_HASH!,
   WISPR_API_KEY: 'mock-org-key', WISPR_API_BASE: 'http://127.0.0.1:8765/api/v1/dash',
   WISPR_WS_URL: 'ws://127.0.0.1:8765/api/v1/dash/client_ws', ANTHROPIC_API_KEY: '',
   ...(existsSync(chromium) ? { PDF_CHROMIUM_PATH: chromium } : {}),

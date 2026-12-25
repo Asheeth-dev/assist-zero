@@ -6,15 +6,15 @@ import type { ChartData, MathLine } from '../../lib/types'
 
 const editorCls = 'w-full rounded-md border border-line bg-bg p-3 text-fg leading-relaxed'
 
-interface EditorProps { id: string; label: string; value: string; onChange: (v: string) => void; disabled: boolean; mono?: boolean; rows?: number; describedBy?: string }
+interface EditorProps { id: string; label: string; value: string; onChange: (v: string) => void; disabled: boolean; readOnly?: boolean; mono?: boolean; rows?: number; describedBy?: string }
 
 /** Keyboard editing always works; every change autosaves (debounced) and is logged as KEYBOARD_EDIT. */
-export function Editor({ id, label, value, onChange, disabled, mono, rows = 10, describedBy }: EditorProps) {
+export function Editor({ id, label, value, onChange, disabled, readOnly, mono, rows = 10, describedBy }: EditorProps) {
   return (
     <div>
       <label htmlFor={id} className="mb-1 block font-medium">{label}</label>
       <textarea id={id} className={`${editorCls} ${mono ? 'font-mono text-sm' : ''}`} rows={rows} value={value} spellCheck={!mono}
-        disabled={disabled} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} />
+        disabled={disabled} readOnly={readOnly} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} />
     </div>
   )
 }

@@ -1,5 +1,6 @@
-"""Invigilator dashboard API. Read-only over exam data; requires the invigilator cookie on every route
-except login. Private scratchpad contents (and the commands that dictated them) are always redacted."""
+"""Invigilator dashboard API. Read-only over exam data, except submitting an exam whose time is over; requires the
+invigilator cookie on every route except login. Private scratchpad contents (and the commands that dictated them) are
+always redacted."""
 
 from datetime import UTC, datetime
 
@@ -13,7 +14,7 @@ from .auth import INV_COOKIE, client_key, issue, login_lockout, require_invigila
 from .config import settings
 from .db import get_db
 from .models import Answer, AuditEntry, ExamSession
-from .security import check_passcode, invigilator_hash
+from .security import check_passcode, passcode_hash
 
 api = APIRouter(prefix="/api/invigilator")
 INV = Depends(require_invigilator)
@@ -30,9 +31,13 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     key = client_key(request)
     if wait := login_lockout.locked_for(key):
         raise HTTPException(429, f"Too many incorrect passcodes. Try again in {wait // 60 + 1} minutes.")
-    if not check_passcode(body.passcode, invigilator_hash()):
+    if not check_passcode(body.passcode, passcode_hash("invigilator")):
         login_lockout.fail(key)
         raise HTTPException(401, "Incorrect invigilator passcode.")
+    # The startup check compares salted hashes, which differ even for the same word. Only here is the word itself known.
+    if check_passcode(body.passcode, passcode_hash("approval")):
+        raise HTTPException(403, "This passcode also approves exams, so candidates may have seen it and it cannot open the "
+                                 "dashboard. Set a new INVIGILATOR_PASSCODE_HASH on the server.")
     login_lockout.reset(key)
     issue(db, response, "invigilator", settings.invigilator_session_hours)
     db.commit()
@@ -141,7 +146,8 @@ def submit_for_candidate(sid: str, db: Session = Depends(get_db)):
 
     def finalise(db: Session, s: ExamSession) -> dict:
         if s.status == "in_progress" and not executor.time_over(s):
-            raise executor.ActionError("The candidate still has time left. Only an exam whose time is over can be submitted here.")
+            raise executor.ActionError("The candidate still has time left, or their last words are still arriving. An exam can "
+                                       "be submitted here 5 seconds after its time is over.")
         executor.submit(db, s, by="invigilator")
         return {"status": s.status, "final_root_hash": s.final_root_hash}
 

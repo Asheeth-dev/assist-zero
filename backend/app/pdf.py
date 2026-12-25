@@ -8,6 +8,7 @@ that KaTeX reads with trust disabled; the render page may not load anything but 
 import base64
 import html
 import re
+import threading
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
@@ -201,19 +202,36 @@ def render(body: str, title: str) -> bytes:
         path.unlink(missing_ok=True)
 
 
+# shortcut: per process; each render starts a Chromium of 300+ MB, so with several workers give the server that much for each.
+_one_render = threading.Lock()
+_queue = threading.BoundedSemaphore(8)  # a waiting download holds one of the 40 request threads; running exams need the rest
+
+
 def document(db: Session, s: ExamSession, kind: str) -> Document:
     """Render once after submission, then serve the persisted (encrypted-at-rest) copy."""
     if s.status != "submitted":
         raise executor.ActionError("PDFs are generated after the exam is submitted.")
     d = db.get(Document, (s.id, kind))
     if d is None:
-        body = answer_script_html(db, s) if kind == "answer-script" else certificate_html(db, s)
-        pdf = render(body, f"{KINDS[kind]} - {s.candidate_name}")
-        d = Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf), content=base64.b64encode(pdf).decode())
-        db.add(d)
+        db.commit()  # gives the database connection back while waiting, for the same reason
+        if not _queue.acquire(blocking=False):
+            raise executor.ActionError("Other PDFs are being made right now. Please try again in a minute.", 429)
         try:
-            db.commit()
-        except IntegrityError:  # a simultaneous download stored its copy first; serve that one so both match
-            db.rollback()
-            d = db.get(Document, (s.id, kind))
+            with _one_render:
+                d = db.get(Document, (s.id, kind)) or _make(db, s, kind)
+        finally:
+            _queue.release()
+    return d
+
+
+def _make(db: Session, s: ExamSession, kind: str) -> Document:
+    body = answer_script_html(db, s) if kind == "answer-script" else certificate_html(db, s)
+    pdf = render(body, f"{KINDS[kind]} - {s.candidate_name}")
+    d = Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf), content=base64.b64encode(pdf).decode())
+    db.add(d)
+    try:
+        db.commit()
+    except IntegrityError:  # another server process stored its copy first; serve that one so both match
+        db.rollback()
+        d = db.get(Document, (s.id, kind))
     return d
