@@ -159,6 +159,20 @@ for (const [when, speak] of [['just before', hold], ['until after', press]] as c
   })
 }
 
+test('a speech engine that never answers cannot hold up the submission at time-over', async ({ page }) => {
+  await page.route('**/speech/config', async (r) => { await r.fulfill({ json: { ...await (await r.fetch()).json(), wispr: 'NOT_CONFIGURED' } }) })
+  await page.addInitScript(() => {  // the browser's own engine, which has no time limit: it starts and then never ends
+    class Silent { onstart?: () => void; start() { setTimeout(() => this.onstart?.()) } stop() {} abort() {} }
+    Object.assign(window, { SpeechRecognition: Silent, webkitSpeechRecognition: Silent })
+  })
+  const sid = await startExam(page)
+  endsIn(sid, 5)
+  await page.reload()
+  await expect(page.getByText('FALLBACK', { exact: true })).toBeVisible()
+  await press(page, 'D', '')
+  await expect(page.getByRole('heading', { name: 'Exam submitted' })).toBeVisible({ timeout: 14_000 })
+})
+
 test('the approver sees the exam time the candidate entered, before approving it', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Candidate name').fill('Extra Time')

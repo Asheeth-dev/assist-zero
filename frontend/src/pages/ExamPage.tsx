@@ -19,6 +19,7 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'error'
 const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation' } as const
 const SAVE_DELAY_MS = 800
 const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
+const LAST_WORDS_MS = 6000 // the server takes answers for 5 seconds after the end, and this page's clock can be a second early
 const GIVE_UP_MS = 25_000 // the answer box can be locked meanwhile; the server's slowest reply (Claude, one retry) takes about 17 s
 
 const store = {
@@ -269,7 +270,8 @@ export function ExamPage() {
 
   const submit = useCallback(async (timeOver = false) => {
     setConfirmSubmit(false)
-    await finish()  // the words spoken last count too, even if the key is still held
+    // The words spoken last count too, even if the key is still held. A speech engine that never answers must not hold this up.
+    await Promise.race([finish(), new Promise((r) => window.setTimeout(r, LAST_WORDS_MS))])
     setBusy('Locking your answers and signing the audit record')
     try {
       const unsaved = Object.values(await flushSaves()).find(Boolean)
