@@ -186,17 +186,26 @@ def test_ui_buttons_are_direct_logged_tool_calls(client, started):
     assert client.get(f"/api/sessions/{started}/audit").json()[-1]["payload"]["router"] == "ui_button"
 
 
-def test_time_is_over_at_the_deadline_not_a_second_early(client, started):
-    """Regression: whole-second rounding ended the exam up to 1 s early, so the final autosave at time-over was refused."""
+def test_last_words_count_until_5_seconds_after_the_deadline(client, started):
+    """Regression: the browser sends its last save as the clock reaches zero. Arriving a moment late, it was refused, and
+    about 5 seconds of typing were lost."""
     def deadline_in(seconds: float):
         with SessionLocal() as db:
             db.get(ExamSession, started).ends_at = executor.now() + timedelta(seconds=seconds)
             db.commit()
 
+    url = f"/api/sessions/{started}"
+    typed = lambda text: client.put(f"{url}/answers/Q1", json={"content": text}).status_code  # noqa: E731
+    spoken = lambda text: client.post(f"{url}/dictate", json={"question_id": "Q1", "transcript": text}).status_code  # noqa: E731
     deadline_in(0.8)
-    assert client.put(f"/api/sessions/{started}/answers/Q1", json={"content": "last words"}).status_code == 200
-    deadline_in(-0.01)
-    assert client.put(f"/api/sessions/{started}/answers/Q1", json={"content": "too late"}).status_code == 409
+    assert typed("in time") == 200
+    deadline_in(-4)
+    assert (typed("sent in time"), spoken("arrived late")) == (200, 200)
+    deadline_in(-5.1)
+    assert (typed("too late"), spoken("too late")) == (409, 409)
+    deadline_in(-1)
+    client.post(f"{url}/submit")
+    assert (typed("already submitted"), spoken("already submitted")) == (409, 409)
 
 
 def test_hindi_and_kannada_words_are_not_split_at_vowel_signs(client):

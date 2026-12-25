@@ -77,7 +77,7 @@ The previous AI-generated version of this file is in git history: `git show 8913
 ## 9. Reliability & fallbacks
 
 - **Simple:** "If the AI is down, rules take over. If the voice service is down, the browser's voice takes over. If voice fails entirely, typing still works, and unsaved typing survives a page refresh."
-- **Technical:** "Claude → offline regex parser. Wispr → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after time-out or submission. Each exam action runs under a per-session lock in one DB transaction."
+- **Technical:** "Claude → offline regex parser. Wispr → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after submission or 5 seconds after time-out, which lets the last words arrive on a slow network. Each exam action runs under a per-session lock in one DB transaction."
 - **One-liner:** "Every external dependency has a deterministic fallback, and the student can always type."
 - *Caveat to know:* the refresh-recovery E2E test is flaky (1 failure in 4 runs during the audit). Avoid improvising a refresh demo until it's fixed.
 

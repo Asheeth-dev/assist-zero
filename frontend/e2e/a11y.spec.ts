@@ -41,6 +41,7 @@ test('dictionary, console, Q2–Q4 and invigilator pages pass axe', async ({ pag
   }
   const inv = await (await browser.newContext()).newPage()
   await inv.goto('/invigilator')
+  await expect(inv.getByLabel('Invigilator passcode')).toBeVisible()  // not the loading message
   await scan(inv, 'invigilator-login')
   await invigilatorLogin(inv)
   await scan(inv, 'invigilator-list')

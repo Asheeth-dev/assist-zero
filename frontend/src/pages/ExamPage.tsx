@@ -184,15 +184,21 @@ export function ExamPage() {
     voice.press()
   }, [voice])
 
-  const finish = useCallback(async () => {
+  const { release } = voice
+  const lastWords = useRef<Promise<void>>(Promise.resolve())
+  /** Ends the recording, if there is one. Resolves once the words spoken last are in the answer, or could not be added. */
+  const finish = useCallback(() => {
     const m = live.current.mode
-    if (m === 'IDLE') return
-    setMode('IDLE')
-    const text = await voice.release()
-    if (text === null) return          // the voice engine already reported why
-    if (!text.trim()) { say('Nothing was heard. Nothing was changed.'); return }
-    await send(m, text)
-  }, [voice, send, say])
+    if (m !== 'IDLE') {
+      setMode('IDLE')
+      lastWords.current = release().then(async (text) => {
+        if (text === null) return          // the voice engine already reported why
+        if (!text.trim()) { say('Nothing was heard. Nothing was changed.'); return }
+        await send(m, text)
+      })
+    }
+    return lastWords.current
+  }, [release, send, say])
 
   // ------------------------------------------------------------ global hold-to-talk + blindfold shortcut
   useEffect(() => {
@@ -263,6 +269,7 @@ export function ExamPage() {
 
   const submit = useCallback(async (timeOver = false) => {
     setConfirmSubmit(false)
+    await finish()  // the words spoken last count too, even if the key is still held
     setBusy('Locking your answers and signing the audit record')
     try {
       const unsaved = Object.values(await flushSaves()).find(Boolean)
@@ -271,7 +278,7 @@ export function ExamPage() {
       setSubmitted(r); setStatus('submitted')
       say('Exam submitted. Your answers are locked and the audit record is signed.')
     } catch (e) { fail(e) } finally { setBusy(false) }
-  }, [sid, flushSaves, say, fail])
+  }, [sid, finish, flushSaves, say, fail])
 
   useEffect(() => {
     if (status === 'in_progress' && deadline && remaining === 0) { say('Time is over. Submitting your answers.'); void submit(true) }
@@ -390,7 +397,7 @@ export function ExamPage() {
           </Section>
 
           <Section id="answer" title="Your answer">
-            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting} />
+            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting || remaining === 0} />
             <p className="text-sm text-muted" aria-live="polite">
               {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
               {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
