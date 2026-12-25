@@ -55,7 +55,7 @@ def test_role_isolation(client, started):
     assert fresh().get("/api/invigilator/sessions").status_code == 401
 
 
-def test_idle_expiry_and_logout(monkeypatch):
+def test_idle_expiry_and_logout(client, monkeypatch):
     inv = invigilator()
     monkeypatch.setattr(settings, "invigilator_idle_minutes", 0)
     assert inv.get("/api/invigilator/me").status_code == 401
@@ -100,7 +100,7 @@ def test_token_minting_is_rate_limited(client, started, monkeypatch):
     assert codes[:30] == [200] * 30 and codes[30] == 429
 
 
-def test_lockout_counts_each_client_behind_a_trusted_proxy(monkeypatch):
+def test_lockout_counts_each_client_behind_a_trusted_proxy(client, monkeypatch):
     """Behind a proxy every request arrives from the proxy's address, so one candidate's typos locked everyone out."""
     monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
     approval_lockout.fails.clear()
@@ -168,7 +168,7 @@ def test_dashboard_polls_check_only_new_entries_and_verify_rechecks_all(client, 
     assert poll()["badge"] == "CHAIN_INVALID"  # and the polls stop trusting the earlier result
 
 
-def test_invigilator_can_submit_an_exam_whose_time_is_over():
+def test_invigilator_can_submit_an_exam_whose_time_is_over(client):
     """Only the candidate's browser holds their cookie; if it dies, the invigilator must still be able to finalise."""
     student, inv = fresh(), invigilator()
     sid = make_started(student)
@@ -183,5 +183,6 @@ def test_invigilator_can_submit_an_exam_whose_time_is_over():
     assert inv.post(f"/api/invigilator/sessions/{sid}/verify").json()["finalised"]
     last = inv.get(f"/api/invigilator/sessions/{sid}").json()["events"][-1]
     assert last["event_type"] == "SUBMITTED" and last["payload"]["submitted_by"] == "invigilator"
-    pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/answer-script.pdf")
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    for kind in ("answer-script", "audit-certificate"):
+        pdf = inv.get(f"/api/invigilator/sessions/{sid}/documents/{kind}.pdf")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF"), kind
